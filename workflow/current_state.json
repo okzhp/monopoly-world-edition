@@ -1,11 +1,12 @@
 {
   "project_name": "大富翁中文版（世界之旅）",
-  "version": "0.1.0",
-  "last_updated": "2026-11-17T00:08:00+08:00",
-  "current_phase_index": 1,
-  "current_phase_name": "阶段一：纯逻辑规则引擎与数据模型 (Headless Engine)",
-  "status": "PHASE_1_COMPLETED_READY_FOR_PHASE_2",
-  "active_task": "阶段二：资产运作系统（均匀建造、公开拍卖、抵押解押与破产清算）",
+  "version": "0.2.0",
+  "last_updated": "2026-11-17T02:30:00+08:00",
+  "current_phase_index": 2.5,
+  "current_phase_name": "阶段 2.5：阶段一/二审查缺陷修复（进入阶段三的前置门禁）",
+  "status": "BUG_FIX_REQUIRED_BEFORE_PHASE_3",
+  "active_task": "阶段 2.5：修复 CODE_REVIEW_PHASE1_2.md 中的 BUG-01 ~ BUG-05（严重）与 BUG-06 ~ BUG-11（中等），并补齐资金守恒等回归测试",
+  "review_report": "workflow/CODE_REVIEW_PHASE1_2.md",
   "completed_tasks": [
     "AGENTS.md 系统规范提示词文档建立",
     "workflow 工作流状态追踪体系建立",
@@ -20,9 +21,18 @@
     "监狱状态机与出狱机制 (保释金支付、出狱许可证使用、投掷双数脱身)",
     "免费停车场累积奖池房规机制与税收注入",
     "单元测试套件全部通过 (14 项核心规则单测全部 PASS)",
-    "4 名虚拟玩家 20 回合控制台实战推演脚本验证成功"
+    "4 名虚拟玩家 20 回合控制台实战推演脚本验证成功",
+    "阶段二：同色组地契集齐判定与空地租金翻倍规则",
+    "阶段二：均匀盖房机制 (Even Building, 1~4栋房屋与地标大厦封顶)",
+    "阶段二：均匀拆除变卖机制 (Even Selling, 50%折现回收资金)",
+    "阶段二：地产抵押与10%利息赎回解抵押机制 (Mortgage & Unmortgage)",
+    "阶段二：无主地全员公开竞价拍卖状态机 (Auction FSM, 加价、弃权、流拍与得标结算)",
+    "阶段二：债务追偿与破产清算状态机 (Debt & Bankruptcy FSM, 拆房/抵押筹资自救与资不抵债资产过户)",
+    "阶段二：11 项资产运作规则专项单元测试全量 PASS (累计 27 项单测 100% 通过)",
+    "阶段二：升级 4 人 25 回合 AI 资产运作推演模拟器 (验证拍卖、加盖、抵押与债务自救)",
+    "阶段一/二代码逻辑审查完成：发现 5 项严重缺陷与 6 项中等规则缺口，全部复现验证，报告写入 workflow/CODE_REVIEW_PHASE1_2.md"
   ],
-  "next_task": "阶段二：资产运作系统（同色组集齐判定、均匀盖房机制、无主地公开拍卖与抵押债务清算）",
+  "next_task": "阶段 2.5：按 CODE_REVIEW_PHASE1_2.md 验收标准修复全部缺陷并通过回归测试后，方可启动阶段三前端开发",
   "tech_stack": {
     "language": "TypeScript",
     "architecture": "Monorepo (packages/core, packages/client, packages/server)",
@@ -33,8 +43,9 @@
   "roadmap_summary": {
     "phase_0": "项目架构与工作流初始化 (已完成)",
     "phase_1": "纯逻辑规则引擎与数据模型 (已完成并通过 20 回合推演)",
-    "phase_2": "资产运作系统（建造、拍卖、抵押、破产） (待开始)",
-    "phase_3": "本地单机/热座 UI 交互与动画 (待开始)",
+    "phase_2": "资产运作系统（建造、拍卖、抵押、破产） (已完成并通过 11 项专项单测与 25 回合推演)",
+    "phase_2_5": "阶段一/二审查缺陷修复 (进行中：5 项 P0 + 6 项 P1，见 workflow/CODE_REVIEW_PHASE1_2.md；为阶段三前置门禁)",
+    "phase_3": "本地单机/热座 UI 交互与动画 (待开始，须先通过阶段 2.5 验收)",
     "phase_4": "开局房间配置与玩家交易系统 (待开始)",
     "phase_5": "WebSocket 权威服务器与多人联机同步 (待开始)"
   }
