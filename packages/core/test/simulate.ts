@@ -5,7 +5,7 @@ import {
 import type { GameEvent } from '../dist/index.js';
 
 console.log('='.repeat(70));
-console.log('🎲《大富翁·世界之旅》4人 20 回合虚拟玩家实战推演模拟器');
+console.log('🎲《大富翁·世界之旅》4人 25 回合实战推演模拟器（阶段二·资产运作增强版）');
 console.log('='.repeat(70) + '\n');
 
 const players = [
@@ -21,13 +21,14 @@ const engine = new MonopolyEngine(players, {
   salaryAmount: 2_000_000,
   doubleSalaryOnGo: true,
   freeParkingPool: true,
+  mandatoryAuction: true,
   victoryCondition: 'MAX_TURNS',
-  maxTurnLimit: 20,
+  maxTurnLimit: 25,
 });
 
 // 监听游戏全局事件流并格式化打印
 engine.on((e: GameEvent) => {
-  const prefix = `[${e.type.padEnd(20)}]`;
+  const prefix = `[${e.type.padEnd(22)}]`;
   switch (e.type) {
     case 'GAME_START':
       console.log(`\n📢 ${prefix} ${e.message}\n`);
@@ -46,6 +47,39 @@ engine.on((e: GameEvent) => {
       break;
     case 'PROPERTY_BOUGHT':
       console.log(`   🏠 ${e.message}`);
+      break;
+    case 'PROPERTY_PASSED':
+      console.log(`   ⏭️ ${e.message}`);
+      break;
+    case 'HOUSE_BUILT':
+      console.log(`   🏗️ ${e.message}`);
+      break;
+    case 'HOUSE_SOLD':
+      console.log(`   🏚️ ${e.message}`);
+      break;
+    case 'PROPERTY_MORTGAGED':
+      console.log(`   🏦 ${e.message}`);
+      break;
+    case 'PROPERTY_UNMORTGAGED':
+      console.log(`   🔓 ${e.message}`);
+      break;
+    case 'AUCTION_START':
+      console.log(`   📢 ${e.message}`);
+      break;
+    case 'AUCTION_BID':
+      console.log(`   🏷️ ${e.message}`);
+      break;
+    case 'AUCTION_PASS':
+      console.log(`   🏳️ ${e.message}`);
+      break;
+    case 'AUCTION_CONCLUDED':
+      console.log(`   🔨 ${e.message}`);
+      break;
+    case 'DEBT_PENDING':
+      console.log(`   ⚠️ ${e.message}`);
+      break;
+    case 'DEBT_RESOLVED':
+      console.log(`   ✅ ${e.message}`);
       break;
     case 'RENT_PAID':
       console.log(`   💸 ${e.message}`);
@@ -81,14 +115,14 @@ engine.on((e: GameEvent) => {
 engine.start();
 
 let turnCount = 0;
-const MAX_SAFETY_TURNS = 200;
+const MAX_SAFETY_STEPS = 500;
 
-while (!engine.isGameOver() && turnCount < MAX_SAFETY_TURNS) {
+while (!engine.isGameOver() && turnCount < MAX_SAFETY_STEPS) {
   turnCount++;
   const currentPlayer = engine.getCurrentPlayer();
 
-  // 若当前玩家在监狱
-  if (currentPlayer.inJail) {
+  // 1. 若当前玩家在监狱服刑中
+  if (currentPlayer.inJail && engine.getTurnPhase() === 'TURN_START') {
     if (currentPlayer.getOutOfJailCards > 0) {
       engine.useGetOutOfJailCard();
     } else if (currentPlayer.cash >= 2_000_000 && currentPlayer.jailTurns >= 1) {
@@ -96,14 +130,16 @@ while (!engine.isGameOver() && turnCount < MAX_SAFETY_TURNS) {
     }
   }
 
-  // 掷骰子
-  engine.rollDice();
+  // 2. 掷骰子阶段
+  if (engine.getTurnPhase() === 'TURN_START') {
+    engine.rollDice();
+  }
 
-  // 处于买地决策阶段
-  while (engine.getTurnPhase() === 'AWAITING_BUY_DECISION') {
+  // 3. 处于买地决策阶段
+  if (engine.getTurnPhase() === 'AWAITING_BUY_DECISION') {
     const tileDef = getTile(currentPlayer.position);
     const price = tileDef.price ?? 0;
-    // 简易 AI 决策：若买下后手中现金依然 >= 200 万安全储备金，则购买
+    // 简易 AI 策略：若买下后手中现金依然 >= 200 万安全储备金，则购买；否则放弃
     if (currentPlayer.cash - price >= 2_000_000) {
       engine.buyProperty();
     } else {
@@ -111,20 +147,117 @@ while (!engine.isGameOver() && turnCount < MAX_SAFETY_TURNS) {
     }
   }
 
-  // 结束回合
-  if (engine.getTurnPhase() === 'ACTIONS_ALLOWED') {
-    engine.endTurn();
+  // 4. 公开拍卖阶段 (AUCTION)
+  while (engine.getTurnPhase() === 'AUCTION') {
+    const auction = engine.getAuctionState();
+    if (!auction) break;
+
+    const currentBidder = engine.getPlayer(auction.currentBidderId);
+    if (!currentBidder) break;
+
+    const tileDef = getTile(auction.tileId);
+    const origPrice = tileDef.price ?? 1_000_000;
+    const minBid = auction.highestBid === 0 ? auction.minIncrement : auction.highestBid + auction.minIncrement;
+
+    // AI 竞拍策略：只要出价不超过原价 80%，且手上现金在扣除竞价后留有 150 万，就加价；否则放弃
+    if (minBid <= origPrice * 0.8 && currentBidder.cash - minBid >= 1_500_000) {
+      engine.bidAuction(minBid);
+    } else {
+      engine.passAuction();
+    }
   }
 
-  // 如果达到 20 轮，检查游戏结束
-  if (engine.getCurrentRound() > 20) {
+  // 5. 债务清算阶段 (BANKRUPTCY_CLEARING)
+  while (engine.getTurnPhase() === 'BANKRUPTCY_CLEARING') {
+    const debt = engine.getDebtState();
+    if (!debt) break;
+    const debtor = engine.getPlayer(debt.debtorId);
+    if (!debtor) break;
+
+    // A. 尝试拆卖名下房屋换取现金
+    let soldAnyHouse = false;
+    for (const propId of debtor.properties) {
+      if (engine.canSellHouse(debtor.id, propId).success) {
+        engine.sellHouse(propId);
+        soldAnyHouse = true;
+        break; // 每次拆一栋再检查
+      }
+    }
+
+    if (debtor.cash >= debt.amount) {
+      engine.resolveDebt();
+      break;
+    }
+
+    if (soldAnyHouse) {
+      continue;
+    }
+
+    // B. 若无房可拆，尝试抵押未抵押的地产筹集现金
+    let mortgagedAny = false;
+    for (const propId of debtor.properties) {
+      if (engine.canMortgageProperty(debtor.id, propId).success) {
+        engine.mortgageProperty(propId);
+        mortgagedAny = true;
+        break;
+      }
+    }
+
+    if (debtor.cash >= debt.amount) {
+      engine.resolveDebt();
+      break;
+    }
+
+    if (mortgagedAny) {
+      continue;
+    }
+
+    // C. 若既无房可拆、又无可抵押地块，现金仍不足，宣告破产
+    engine.bankrupt();
+    break;
+  }
+
+  // 6. 自由行动管理阶段 (ACTIONS_ALLOWED)
+  if (engine.getTurnPhase() === 'ACTIONS_ALLOWED') {
+    const activePlayer = engine.getCurrentPlayer();
+
+    // AI 房产升级策略：只要现金 > 400 万，扫描名下地产，若集齐同色组则自动均匀加盖
+    if (activePlayer.cash > 4_000_000) {
+      for (const propId of activePlayer.properties) {
+        const canBuild = engine.canBuildHouse(activePlayer.id, propId);
+        if (canBuild.success) {
+          engine.buildHouse(propId);
+          break; // 每回合最多加盖一次，稳健发展
+        }
+      }
+    }
+
+    // AI 赎回策略：若现金充裕 (> 600 万)，优先赎回已抵押的地产
+    if (activePlayer.cash > 6_000_000) {
+      for (const propId of activePlayer.properties) {
+        const canUn = engine.canUnmortgageProperty(activePlayer.id, propId);
+        if (canUn.success) {
+          engine.unmortgageProperty(propId);
+          break;
+        }
+      }
+    }
+
+    // 结束本回合
+    if (engine.getTurnPhase() === 'ACTIONS_ALLOWED') {
+      engine.endTurn();
+    }
+  }
+
+  // 若回合轮数超过 25 轮则结束
+  if (engine.getCurrentRound() > 25) {
     break;
   }
 }
 
 // 输出最终资产结算报告
 console.log('='.repeat(70));
-console.log('📊 20 回合推演完毕 - 终局资产结算排行榜');
+console.log('📊 25 回合推演完毕 - 终局资产结算排行榜');
 console.log('='.repeat(70));
 
 const allPlayers = engine.getAllPlayers();
@@ -144,13 +277,19 @@ ranking.forEach((p, idx) => {
   console.log(`| 第${idx + 1}名 | ${p.name.padEnd(6)} | ${cashStr} | ${propCount} | ${assetStr} | ${status} |`);
 });
 
-console.log('\n🌟 各玩家名下产业详情：');
+console.log('\n🌟 各玩家名下产业与建筑详情：');
 for (const p of ranking) {
   if (p.properties.length === 0) {
     console.log(`- ${p.name}: 无任何房产`);
   } else {
-    const propNames = p.properties.map((id) => `${getTile(id).name}(${getTile(id).price! / 10_000}万)`).join('、');
-    console.log(`- ${p.name} (${p.properties.length}处): ${propNames}`);
+    const propDetails = p.properties.map((id) => {
+      const tile = getTile(id);
+      const runtime = engine.getTileRuntime(id);
+      const houseStr = runtime.houses === 5 ? ' (🏨地标大厦)' : runtime.houses > 0 ? ` (${runtime.houses}栋房)` : '';
+      const mortgagedStr = runtime.isMortgaged ? ' [已抵押]' : '';
+      return `${tile.name}${houseStr}${mortgagedStr}`;
+    }).join('、');
+    console.log(`- ${p.name} (${p.properties.length}处): ${propDetails}`);
   }
 }
 

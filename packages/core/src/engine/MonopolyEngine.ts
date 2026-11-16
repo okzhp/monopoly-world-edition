@@ -441,7 +441,7 @@ export class MonopolyEngine {
         } else {
           // 他人地产：结算租金
           this.handleRentPayment(player, tileRuntime, tileDef, diceSum);
-          if (!this.pendingDebt) {
+          if (!this.pendingDebt && !this.isGameOver() && !player.isBankrupt) {
             this.turnPhase = 'ACTIONS_ALLOWED';
           }
         }
@@ -460,7 +460,7 @@ export class MonopolyEngine {
         }
 
         this.chargePlayerMoney(player, tax, 'BANK', 'TAX');
-        if (!this.pendingDebt) {
+        if (!this.pendingDebt && !this.isGameOver() && !player.isBankrupt) {
           this.turnPhase = 'ACTIONS_ALLOWED';
         }
         break;
@@ -1320,7 +1320,7 @@ export class MonopolyEngine {
           this.freeParkingPoolAmount += amount;
         }
         this.chargePlayerMoney(player, amount, 'BANK', 'CARD');
-        if (!this.pendingDebt) {
+        if (!this.pendingDebt && !this.isGameOver() && !player.isBankrupt) {
           this.turnPhase = 'ACTIONS_ALLOWED';
         }
         this.cardDeck.returnCard(card);
@@ -1333,7 +1333,7 @@ export class MonopolyEngine {
         for (const other of otherPlayers) {
           this.chargePlayerMoney(other, amount, player.id, 'CARD');
         }
-        if (!this.pendingDebt) {
+        if (!this.pendingDebt && !this.isGameOver() && !player.isBankrupt) {
           this.turnPhase = 'ACTIONS_ALLOWED';
         }
         this.cardDeck.returnCard(card);
@@ -1345,7 +1345,7 @@ export class MonopolyEngine {
         const otherPlayers = this.players.filter((p) => p.id !== player.id && !p.isBankrupt);
         const totalPay = amount * otherPlayers.length;
         this.chargePlayerMoney(player, totalPay, 'PLAYERS', 'CARD');
-        if (!this.pendingDebt) {
+        if (!this.pendingDebt && !this.isGameOver() && !player.isBankrupt) {
           this.turnPhase = 'ACTIONS_ALLOWED';
         }
         this.cardDeck.returnCard(card);
@@ -1380,7 +1380,7 @@ export class MonopolyEngine {
           }
         }
         this.chargePlayerMoney(player, totalCost, 'BANK', 'CARD');
-        if (!this.pendingDebt) {
+        if (!this.pendingDebt && !this.isGameOver() && !player.isBankrupt) {
           this.turnPhase = 'ACTIONS_ALLOWED';
         }
         this.cardDeck.returnCard(card);
