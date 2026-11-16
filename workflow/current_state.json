@@ -1,0 +1,41 @@
+{
+  "project_name": "大富翁中文版（世界之旅）",
+  "version": "0.1.0",
+  "last_updated": "2026-11-17T00:08:00+08:00",
+  "current_phase_index": 1,
+  "current_phase_name": "阶段一：纯逻辑规则引擎与数据模型 (Headless Engine)",
+  "status": "PHASE_1_COMPLETED_READY_FOR_PHASE_2",
+  "active_task": "阶段二：资产运作系统（均匀建造、公开拍卖、抵押解押与破产清算）",
+  "completed_tasks": [
+    "AGENTS.md 系统规范提示词文档建立",
+    "workflow 工作流状态追踪体系建立",
+    "技术选型决策（全栈 TypeScript + React/Tailwind/Pixi.js + Node.js/Colyseus）",
+    "Monorepo 分层架构规范确立（packages/core, packages/client, packages/server）",
+    "Monorepo 根工程环境与 packages/core 模块初始化构建",
+    "40 格棋盘所有地块元数据定义 (22世界城市、4机场、2公共设施、功能格与税收格)",
+    "TypeScript 全局类型体系定义 (TileDefinition, PlayerState, GameConfig, TurnPhase, GameEvent)",
+    "双骰子投掷系统与双数连投机制 (含连续3次双数入狱)",
+    "机会卡与命运行李箱 32 张卡牌卡池与卡牌管理器 (CardDeckManager)",
+    "核心规则状态机 MonopolyEngine (顺时针移动、经过/精准停靠起点发薪、基础落点与租金结算)",
+    "监狱状态机与出狱机制 (保释金支付、出狱许可证使用、投掷双数脱身)",
+    "免费停车场累积奖池房规机制与税收注入",
+    "单元测试套件全部通过 (14 项核心规则单测全部 PASS)",
+    "4 名虚拟玩家 20 回合控制台实战推演脚本验证成功"
+  ],
+  "next_task": "阶段二：资产运作系统（同色组集齐判定、均匀盖房机制、无主地公开拍卖与抵押债务清算）",
+  "tech_stack": {
+    "language": "TypeScript",
+    "architecture": "Monorepo (packages/core, packages/client, packages/server)",
+    "core": "Headless Game Engine (Pure TypeScript, Zero DOM/Network dependency)",
+    "client": "React/Vue3 + Tailwind CSS + Pixi.js/Canvas",
+    "server": "Node.js + Colyseus / Socket.io"
+  },
+  "roadmap_summary": {
+    "phase_0": "项目架构与工作流初始化 (已完成)",
+    "phase_1": "纯逻辑规则引擎与数据模型 (已完成并通过 20 回合推演)",
+    "phase_2": "资产运作系统（建造、拍卖、抵押、破产） (待开始)",
+    "phase_3": "本地单机/热座 UI 交互与动画 (待开始)",
+    "phase_4": "开局房间配置与玩家交易系统 (待开始)",
+    "phase_5": "WebSocket 权威服务器与多人联机同步 (待开始)"
+  }
+}

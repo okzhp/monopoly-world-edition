@@ -1,0 +1,26 @@
+{
+  "name": "monopoly-world-edition",
+  "version": "0.1.0",
+  "private": true,
+  "description": "《大富翁·世界之旅》中文数字化桌面游戏 (Monopoly: World Edition)",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "test:core": "npm --workspace=@monopoly/core run test",
+    "simulate:core": "npm --workspace=@monopoly/core run simulate",
+    "build:core": "npm --workspace=@monopoly/core run build"
+  },
+  "keywords": [
+    "monopoly",
+    "boardgame",
+    "typescript",
+    "game-engine"
+  ],
+  "author": "Antigravity AI Team",
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "^7.0.2"
+  }
+}

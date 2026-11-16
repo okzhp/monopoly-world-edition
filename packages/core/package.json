@@ -1,0 +1,22 @@
+{
+  "name": "@monopoly/core",
+  "version": "0.1.0",
+  "description": "《大富翁·世界之旅》纯 TypeScript 无头规则引擎 (Headless Rule Engine)",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "test": "node --experimental-strip-types test/MonopolyEngine.test.ts",
+    "simulate": "node --experimental-strip-types test/simulate.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [
+    "monopoly",
+    "headless-engine",
+    "game-logic",
+    "typescript"
+  ],
+  "author": "Antigravity AI Team",
+  "license": "MIT"
+}
