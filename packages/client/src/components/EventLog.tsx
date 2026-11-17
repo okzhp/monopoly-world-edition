@@ -32,6 +32,28 @@ export const EventLog: React.FC<EventLogProps> = ({ events, onClose }) => {
       case 'PASS_GO':
       case 'FREE_PARKING_COLLECTED':
         return 'text-green-300 bg-green-950/60 border-green-900';
+      case 'TRADE_PROPOSED':
+        return 'text-amber-400 bg-amber-950/60 border-amber-900';
+      case 'TRADE_ACCEPTED':
+        return 'text-emerald-300 bg-emerald-950/60 border-emerald-900 font-bold';
+      case 'TRADE_REJECTED':
+        return 'text-rose-400 bg-rose-950/60 border-rose-900';
+      case 'TRADE_COUNTERED':
+        return 'text-cyan-400 bg-cyan-950/60 border-cyan-900';
+      case 'TRADE_CANCELLED':
+        return 'text-slate-400 bg-slate-900/60 border-slate-700';
+      case 'DEBT_PENDING':
+        return 'text-orange-400 bg-orange-950/60 border-orange-900';
+      case 'DEBT_RESOLVED':
+        return 'text-teal-300 bg-teal-950/60 border-teal-900 font-bold';
+      case 'HOUSE_BUILT':
+        return 'text-indigo-400 bg-indigo-950/60 border-indigo-900';
+      case 'HOUSE_SOLD':
+        return 'text-pink-400 bg-pink-950/60 border-pink-900';
+      case 'PROPERTY_MORTGAGED':
+        return 'text-violet-400 bg-violet-950/60 border-violet-900';
+      case 'PROPERTY_UNMORTGAGED':
+        return 'text-blue-400 bg-blue-950/60 border-blue-900';
       default:
         return 'text-slate-400 bg-slate-800 border-slate-700';
     }

@@ -44,6 +44,8 @@ export const App: React.FC = () => {
   const [showSetup, setShowSetup] = useState<boolean>(false);
   const [showTradeModal, setShowTradeModal] = useState<boolean>(false);
   const [tradeTargetPlayerId, setTradeTargetPlayerId] = useState<string | undefined>(undefined);
+  const [tradeHandoffPlayerId, setTradeHandoffPlayerId] = useState<string | null>(null);
+  const [viewingTradePlayerId, setViewingTradePlayerId] = useState<string | null>(null);
   const [speed, setSpeed] = useState<GameSpeed>(1.0);
   const [toast, setToast] = useState<{ message: string; type: 'error' | 'info' | 'success' } | null>(null);
 
@@ -69,7 +71,12 @@ export const App: React.FC = () => {
 
       // 自动播放对应音效
       if (ev.type === 'PROPERTY_BOUGHT') soundFx.playBuy();
-      else if (ev.type === 'RENT_PAID' || ev.type === 'PASS_GO' || ev.type === 'FREE_PARKING_COLLECTED') {
+      else if (
+        ev.type === 'RENT_PAID' ||
+        ev.type === 'PASS_GO' ||
+        ev.type === 'FREE_PARKING_COLLECTED' ||
+        ev.type === 'TRADE_ACCEPTED'
+      ) {
         soundFx.playCash();
       } else if (ev.type === 'SENT_TO_JAIL') {
         soundFx.playJail();
@@ -128,6 +135,20 @@ export const App: React.FC = () => {
       }
     };
   }, [snapshot, engine, speed, syncSnapshot]);
+
+  // 监听待响应的交易提议（若接收方为人类，触发热座交接）
+  useEffect(() => {
+    const trade = snapshot.activeTrade;
+    if (trade && trade.status === 'PENDING') {
+      const receiver = snapshot.players.find((p) => p.id === trade.receiverId);
+      if (receiver && !receiver.isAI && !viewingTradePlayerId && !tradeHandoffPlayerId && !showTradeModal) {
+        setTradeHandoffPlayerId(receiver.id);
+      }
+    } else {
+      if (tradeHandoffPlayerId) setTradeHandoffPlayerId(null);
+      if (viewingTradePlayerId) setViewingTradePlayerId(null);
+    }
+  }, [snapshot.activeTrade, snapshot.players, viewingTradePlayerId, tradeHandoffPlayerId, showTradeModal]);
 
   // 操作处理函数
   const handleRollDice = () => {
@@ -261,15 +282,27 @@ export const App: React.FC = () => {
     const res = engine.proposeTrade(proposalData);
     if (res.success) {
       soundFx.playBuy();
-      showToast('交易提议已发出，等待对方响应...', 'info');
+      showToast('交易提议已发出！', 'info');
+      const receiver = snapshot.players.find((p) => p.id === proposalData.receiverId);
+      if (receiver && !receiver.isAI) {
+        setTradeHandoffPlayerId(receiver.id);
+        setShowTradeModal(false);
+        setViewingTradePlayerId(null);
+      } else {
+        setShowTradeModal(false);
+      }
     } else {
       showToast(res.message, 'error');
     }
     syncSnapshot();
   };
 
-  const handleAcceptTrade = () => {
-    const res = engine.acceptTrade();
+  const handleAcceptTrade = (actorId: string) => {
+    if (!actorId) {
+      showToast('操作失败：缺少调用者身份', 'error');
+      return;
+    }
+    const res = engine.acceptTrade(actorId);
     if (res.success) {
       soundFx.playCash();
       showToast('交易达成！资产已完成交割。', 'success');
@@ -277,44 +310,79 @@ export const App: React.FC = () => {
       showToast(res.message, 'error');
     }
     setShowTradeModal(false);
+    setViewingTradePlayerId(null);
+    setTradeHandoffPlayerId(null);
     syncSnapshot();
   };
 
-  const handleRejectTrade = () => {
-    const res = engine.rejectTrade();
+  const handleRejectTrade = (actorId: string) => {
+    if (!actorId) {
+      showToast('操作失败：缺少调用者身份', 'error');
+      return;
+    }
+    const res = engine.rejectTrade(actorId);
     if (res.success) {
       showToast('已拒绝该交易提议。', 'info');
     } else {
       showToast(res.message, 'error');
     }
     setShowTradeModal(false);
+    setViewingTradePlayerId(null);
+    setTradeHandoffPlayerId(null);
     syncSnapshot();
   };
 
-  const handleCounterTrade = (counterData: {
+  const handleCounterTrade = (actorId: string, counterData: {
     offeredPropertyIds: number[];
     offeredCash: number;
     requestedPropertyIds: number[];
     requestedCash: number;
   }) => {
-    const res = engine.counterTrade(counterData);
+    if (!actorId) {
+      showToast('操作失败：缺少调用者身份', 'error');
+      return;
+    }
+    const res = engine.counterTrade(actorId, counterData);
     if (res.success) {
       soundFx.playBuy();
       showToast('还价方案已发出！', 'info');
+      const updatedTrade = engine.getActiveTrade();
+      if (updatedTrade && updatedTrade.status === 'PENDING') {
+        const nextReceiver = snapshot.players.find((p) => p.id === updatedTrade.receiverId);
+        if (nextReceiver && !nextReceiver.isAI) {
+          setTradeHandoffPlayerId(nextReceiver.id);
+          setShowTradeModal(false);
+          setViewingTradePlayerId(null);
+        } else {
+          setShowTradeModal(false);
+          setViewingTradePlayerId(null);
+          setTradeHandoffPlayerId(null);
+        }
+      } else {
+        setShowTradeModal(false);
+        setViewingTradePlayerId(null);
+        setTradeHandoffPlayerId(null);
+      }
     } else {
       showToast(res.message, 'error');
     }
     syncSnapshot();
   };
 
-  const handleCancelTrade = () => {
-    const res = engine.cancelTrade();
+  const handleCancelTrade = (actorId: string) => {
+    if (!actorId) {
+      showToast('操作失败：缺少调用者身份', 'error');
+      return;
+    }
+    const res = engine.cancelTrade(actorId);
     if (res.success) {
       showToast('已撤回交易提议。', 'info');
     } else {
       showToast(res.message, 'error');
     }
     setShowTradeModal(false);
+    setViewingTradePlayerId(null);
+    setTradeHandoffPlayerId(null);
     syncSnapshot();
   };
 
@@ -401,6 +469,7 @@ export const App: React.FC = () => {
                   engine.config.allowTrading && isHumanTurn && snapshot.turnPhase === 'ACTIONS_ALLOWED'
                     ? (targetId) => {
                         setTradeTargetPlayerId(targetId);
+                        setViewingTradePlayerId(currentPlayer.id);
                         setShowTradeModal(true);
                       }
                     : undefined
@@ -472,13 +541,10 @@ export const App: React.FC = () => {
       {showLogs && <EventLog events={events} onClose={() => setShowLogs(false)} />}
 
       {/* 弹窗：自由商业交易中心 */}
-      {(showTradeModal ||
-        (snapshot.activeTrade &&
-          snapshot.activeTrade.status === 'PENDING' &&
-          (snapshot.activeTrade.receiverId === currentPlayer.id ||
-            snapshot.activeTrade.senderId === currentPlayer.id))) && (
+      {showTradeModal && (
         <TradeModal
           currentPlayer={currentPlayer}
+          viewingPlayerId={viewingTradePlayerId || undefined}
           players={snapshot.players}
           tiles={snapshot.tiles}
           engine={engine}
@@ -486,6 +552,7 @@ export const App: React.FC = () => {
           initialTargetPlayerId={tradeTargetPlayerId}
           onClose={() => {
             setShowTradeModal(false);
+            setViewingTradePlayerId(null);
             setTradeTargetPlayerId(undefined);
           }}
           onProposeTrade={handleProposeTrade}
@@ -495,6 +562,70 @@ export const App: React.FC = () => {
           onCancelTrade={handleCancelTrade}
         />
       )}
+
+      {/* 待处理交易悬浮提示条（当弹窗关闭但仍存在 pending 交易提议时） */}
+      {snapshot.activeTrade && snapshot.activeTrade.status === 'PENDING' && !showTradeModal && !tradeHandoffPlayerId && (
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 bg-slate-900/95 border border-amber-500/80 text-slate-100 px-4 py-2 rounded-2xl shadow-2xl flex items-center gap-3 font-bold text-xs backdrop-blur-md animate-in slide-in-from-top-3">
+          <span className="flex items-center gap-1.5 text-amber-300">
+            <span>🤝</span>
+            <span>当前有进行中的交易提议</span>
+          </span>
+          <button
+            onClick={() => {
+              setViewingTradePlayerId(snapshot.activeTrade!.receiverId);
+              setShowTradeModal(true);
+            }}
+            className="px-2.5 py-1 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-xl transition text-[11px]"
+          >
+            以接收方审阅 ➔
+          </button>
+          <button
+            onClick={() => {
+              setViewingTradePlayerId(snapshot.activeTrade!.senderId);
+              setShowTradeModal(true);
+            }}
+            className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl transition text-[11px]"
+          >
+            发起方管理
+          </button>
+        </div>
+      )}
+
+      {/* 热座交易设备交接遮罩 (P0-B) */}
+      {tradeHandoffPlayerId && (() => {
+        const targetP = snapshot.players.find((p) => p.id === tradeHandoffPlayerId);
+        const trade = snapshot.activeTrade;
+        const senderP = trade ? snapshot.players.find((p) => p.id === trade.senderId) : null;
+        return (
+          <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-md z-50 flex items-center justify-center p-4 animate-in fade-in duration-200">
+            <div className="bg-slate-900 border border-amber-500/70 rounded-3xl w-full max-w-md p-6 text-center shadow-2xl space-y-4">
+              <div className="text-5xl animate-bounce">🤝</div>
+              <div>
+                <h2 className="text-xl font-black text-amber-400">热座交接：商业交易审阅</h2>
+                <p className="text-xs text-slate-300 mt-2">
+                  【<span className="font-bold text-amber-300">{senderP?.name || '对手'}</span>】向【<span className="font-bold text-emerald-400">{targetP?.name || tradeHandoffPlayerId}</span>】发起了交易提议！
+                </p>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  请将设备交由【<span className="font-bold text-emerald-400">{targetP?.name || tradeHandoffPlayerId}</span>】进行审阅与决策
+                </p>
+              </div>
+              <div className="p-3 rounded-2xl bg-slate-800/60 border border-slate-700/60 text-xs text-slate-400">
+                为了保证交易博弈真实性与资产操作隐私，请在【{targetP?.name}】就绪后点击下方按钮。
+              </div>
+              <button
+                onClick={() => {
+                  setViewingTradePlayerId(tradeHandoffPlayerId);
+                  setTradeHandoffPlayerId(null);
+                  setShowTradeModal(true);
+                }}
+                className="w-full py-3 rounded-xl font-black bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-slate-950 shadow-lg shadow-amber-500/20 active:scale-95 transition text-sm"
+              >
+                【{targetP?.name}】已就绪，查看提议 ➔
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 弹窗：开局设置 */}
       {showSetup && (

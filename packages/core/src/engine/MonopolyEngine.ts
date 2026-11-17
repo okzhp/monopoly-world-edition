@@ -2390,6 +2390,7 @@ export class MonopolyEngine {
       requestedCash: data.requestedCash,
       status: 'PENDING',
       createdAt: Date.now(),
+      proposedInRound: this.currentRound,
     };
 
     this.activeTrade = proposal;
@@ -2409,13 +2410,23 @@ export class MonopolyEngine {
 
   /**
    * 接受当前交易提议并执行资产交割
+   * @param actorId 显式调用者玩家 ID（必须为提议的目标接收方，防止越权或第三方交割）
    */
-  public acceptTrade(): ActionResult {
+  public acceptTrade(actorId?: string): ActionResult {
     if (!this.activeTrade || this.activeTrade.status !== 'PENDING') {
       return { success: false, message: '当前无待处理的有效交易提议' };
     }
 
     const trade = this.activeTrade;
+
+    // T-1 身份校验：必须为交易接收方 (receiver)
+    if (!actorId || actorId !== trade.receiverId) {
+      return {
+        success: false,
+        message: `越权拦截：只有交易目标方【${this.getPlayer(trade.receiverId)?.name || trade.receiverId}】有权接受该提议`,
+      };
+    }
+
     const sender = this.getPlayer(trade.senderId);
     const receiver = this.getPlayer(trade.receiverId);
 
@@ -2483,13 +2494,23 @@ export class MonopolyEngine {
 
   /**
    * 拒绝当前交易提议
+   * @param actorId 显式调用者玩家 ID（必须为提议的目标接收方，防止越权）
    */
-  public rejectTrade(): ActionResult {
+  public rejectTrade(actorId?: string): ActionResult {
     if (!this.activeTrade || this.activeTrade.status !== 'PENDING') {
       return { success: false, message: '当前无待处理的有效交易提议' };
     }
 
     const trade = this.activeTrade;
+
+    // T-1 身份校验：必须为交易接收方 (receiver)
+    if (!actorId || actorId !== trade.receiverId) {
+      return {
+        success: false,
+        message: `越权拦截：只有交易目标方【${this.getPlayer(trade.receiverId)?.name || trade.receiverId}】有权拒绝该提议`,
+      };
+    }
+
     const sender = this.getPlayer(trade.senderId);
     const receiver = this.getPlayer(trade.receiverId);
 
@@ -2506,18 +2527,36 @@ export class MonopolyEngine {
 
   /**
    * 目标方提出还价方案 (Counter-offer)
+   * @param actorId 显式调用者玩家 ID（必须为提议的目标接收方，防止越权）
+   * @param counterData 还价方案数据
    */
-  public counterTrade(counterData: {
-    offeredPropertyIds: number[];
-    offeredCash: number;
-    requestedPropertyIds: number[];
-    requestedCash: number;
-  }): ActionResult {
+  public counterTrade(
+    actorId: string,
+    counterData: {
+      offeredPropertyIds: number[];
+      offeredCash: number;
+      requestedPropertyIds: number[];
+      requestedCash: number;
+    }
+  ): ActionResult {
     if (!this.activeTrade || this.activeTrade.status !== 'PENDING') {
       return { success: false, message: '当前无待处理的交易提议可供还价' };
     }
 
     const originalTrade = this.activeTrade;
+
+    // T-1 身份校验：只有原提议的接收方可以发起还价
+    if (!actorId || actorId !== originalTrade.receiverId) {
+      return {
+        success: false,
+        message: `越权拦截：只有交易目标方【${this.getPlayer(originalTrade.receiverId)?.name || originalTrade.receiverId}】有权发起还价`,
+      };
+    }
+
+    if (!counterData) {
+      return { success: false, message: '还价提议内容不能为空' };
+    }
+
     const counterSenderId = originalTrade.receiverId;
     const counterReceiverId = originalTrade.senderId;
 
@@ -2584,6 +2623,7 @@ export class MonopolyEngine {
       requestedCash: counterData.requestedCash,
       status: 'PENDING',
       createdAt: Date.now(),
+      proposedInRound: this.currentRound,
       counterProposalId: originalTrade.id,
     };
 
@@ -2611,13 +2651,23 @@ export class MonopolyEngine {
 
   /**
    * 发起方主动撤回交易提议
+   * @param actorId 显式调用者玩家 ID（必须为提议发起方 sender）
    */
-  public cancelTrade(): ActionResult {
+  public cancelTrade(actorId?: string): ActionResult {
     if (!this.activeTrade || this.activeTrade.status !== 'PENDING') {
       return { success: false, message: '当前无待撤回的交易提议' };
     }
 
     const trade = this.activeTrade;
+
+    // T-1 身份校验：必须为交易发起方 (sender)
+    if (!actorId || actorId !== trade.senderId) {
+      return {
+        success: false,
+        message: `越权拦截：只有交易发起方【${this.getPlayer(trade.senderId)?.name || trade.senderId}】有权撤回提议`,
+      };
+    }
+
     const sender = this.getPlayer(trade.senderId);
 
     trade.status = 'CANCELLED';

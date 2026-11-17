@@ -5,11 +5,11 @@
 ---
 
 ## 📌 当前工作状态概要
-- **当前阶段**：`阶段 4.5：阶段四审查整改（T-1 交易 actorId 校验）`【进行中，阶段五前置门禁】
-- **状态标识**：`PHASE4_REVIEWED_PENDING_T1`（阶段四代码审查完成：功能完整、守恒正确、验收通过；reverify_phase4 七组竞态复现六组全绿；T-1（交易 API 无调用者身份校验）为阶段五联机权威仲裁前置必修项）
-- **当前聚焦任务**：修复 T-1 —— acceptTrade/rejectTrade/counterTrade/cancelTrade 增加 actorId 参数与身份校验，UI 传参改造，回归 62 项单测。
-- **审查与验收报告**：`workflow/CODE_REVIEW_PHASE4.md`（阶段四审查报告）
-- **最后更新时间**：2026-11-17 21:30
+- **当前阶段**：`阶段五：WebSocket 权威服务器与多人在线联机（packages/server）`【就绪待启动】
+- **状态标识**：`PHASE4_5_COMPLETED_READY_FOR_PHASE5`（阶段 4.5 二次整改 P0-A/P0-B/P2-A/P3-A 全部完成并通过 pi 终验：Core 52 + Client 11 项单测全绿、双包构建成功、reverify 场景 A~H 全绿含新增热座交接闭环场景 H；阶段五门禁正式解除）
+- **当前聚焦任务**：搭建 `packages/server` 权威房间服务器（Colyseus / Socket.io），部署 `MonopolyEngine` 权威仲裁，实现意图协议、状态广播、断线重连与超时代打。
+- **审查与验收报告**：`workflow/CODE_REVIEW_PHASE4_5_RECHECK.md`（P0 修复终验通过，门禁解除；意图 API 身份约定已定，见下方 P2-B 决议）
+- **最后更新时间**：2026-11-18 00:40
 
 ---
 
@@ -104,19 +104,37 @@
 
 ---
 
-### 阶段 4.5：阶段四审查整改【进行中，阶段五前置门禁】
-> **目标**：修复 `CODE_REVIEW_PHASE4.md` 中的 T-1，补齐交易 API 调用者身份校验，为阶段五联机权威仲裁铺路。
+### 阶段 4.5：阶段四审查整改【二次整改完成 + 终验通过，阶段五门禁解除】
+> **目标**：修复阶段四审查 T-1 与复审发现的 UI 层两个 P0，为阶段五联机权威仲裁铺路。
+> **复审与终验报告**：`workflow/CODE_REVIEW_PHASE4_5_RECHECK.md`（含第七节终验记录）
 
-**P2 必修（阶段五前置）：**
-- [ ] T-1：交易 API 无调用者身份 —— `acceptTrade()` 等四个方法无参数不校验调用者，第三方（非交易双方）调用 `acceptTrade()` 可直接触发交割（复现场景 A 实锤）。本地热座下 UI 仅对交易双方渲染弹窗故无害；联机模式下客户端伪造 accept 意图将放行越权交割。修复：四 API 增加 `actorId` 参数（accept/reject 校验为 receiver、counter 校验为 receiver、cancel 校验为 sender），UI 传当前玩家 id。
+**复审通过项（一轮整改）：**
+- [x] T-1 引擎层：accept/reject/counter 校验 receiver、cancel 校验 sender、缺省 actorId 拦截（第 11 组单测 + reverify 场景 A 复跑全绿）
+- [x] `proposedInRound` 审计字段、P3-1 事件配色、P3-2 达成音效、P3-7 联机标注、LocalAIAgent 传参适配
 
-**P3 顺手项：**
-- [ ] P3-1 EventLog 补 5 个 TRADE_* 事件配色；P3-2 交易达成接入 playCash 音效
-- [ ] P3-7 GameSetupModal 思考限时标注"联机模式生效"
+**P0 必修（二次整改，终验通过）：**
+- [x] P0-A：TradeModal 四回调契约改 `(actorId: string) => void`，调用点传 `activeTrade.receiverId / senderId`；App 删除 currentPlayer 回退改为空值守卫，四处 handler 全部清理状态
+- [x] P0-B：热座交接流程落地 —— `tradeHandoffPlayerId` 设备交接遮罩 + `viewingTradePlayerId` 审阅视角 + TradeModal `viewingPlayerId` 透传；`isIncoming` 审批视图可达；旧“PENDING 自动渲染弹窗”条件移除；AI 循环在人类接收方未响应时暂停，杜绝 endTurn 静默撤销；还价后角色对调自动再次交接
 
-**验收标准：**
-- [ ] reverify_phase4.ts 场景 A 转绿（第三方调用被拒）
-- [ ] `npm test` 62 项全量回归 PASS
+**P2/P3 顺手项：**
+- [x] P2-A：counterTrade 收敛为单一强签名 `counterTrade(actorId, data)`，删除死兼容重载与 as any（全仓零残留）
+- [x] P2-B：阶段五意图 API 身份约定已定（见下方决议）
+- [x] P3-A：reverify 场景 B 金额调整（提议出资 960 万），恢复“建房耗尽现金→交割拦截”断言灵敏度与现金非负断言
+
+**终验新增：**
+- [x] reverify_phase4 新增场景 H（人→人热座交接完整闭环：提议→伪造还价拦截→还价→角色对调→伪造接受拦截→接受交割）
+- [x] 终验复跑全绿：core 构建 + 52 项单测、client 构建 + 11 项单测、reverify 场景 A~H 全部通过
+
+**P2-B 决议：阶段五意图 API 身份约定（写入规范，阶段五必须遵守）**
+1. **服务器会话映射仲裁为主**：WebSocket 会话 ↔ 玩家 ID 一对一映射；服务器收到意图后先校验“该会话是否有权发出此意图”（如 rollDice 仅限 currentPlayer 会话、bidAuction 仅限当前叫价者会话、acceptTrade 仅限 receiver 会话），非法意图直接丢弃并回执错误；
+2. **交易 API 保留显式 actorId 作纵深防御**：`acceptTrade/rejectTrade/counterTrade/cancelTrade` 的 actorId 由服务器填入会话对应玩家 ID 后再调引擎，服务器不得透传客户端自报身份；
+3. **阶段五新增意图方法必须带 `actorId` 参数**并按规则 1 校验，禁止新增“隐式取 currentPlayer”的无参意图 API；
+4. **全量意图必须携带单调递增 seq（AGENTS.md 避坑指南 #4）**，引擎事件已含 `seq` 字段，意图回执须回带同一 seq 以支持重放审计与乱序丢弃。
+
+**验收标准（已全部达成）：**
+- [x] P0-A/P0-B 修复并新增热座交接链路测试（场景 H）
+- [x] 全量回归：core + client 全部单测 PASS，client `tsc && vite build` 成功
+- [x] workflow 两文件如实更新（本次提交即同步动作），阶段五门禁解除
 
 ---
 
@@ -148,3 +166,7 @@
 | 2026-11-17 | Antigravity AI | 阶段三 | 搭建 `packages/client` 前端工程（React 18 + Vite 6 + Tailwind CSS + TypeScript + Canvas 2D + Web Audio API）：完成 40 格棋盘高分辨率渲染、平滑跳跃移动动画、骰子/买地/拍卖/债务/地契属性操作面板、玩家资产列表、轻量本地 AI 代理 `LocalAIAgent`、程序化音效、对局开局与终局模态框；完成 AI 专项单测并通过全工作区构建验证 | 阶段三完整交付（Core 41 项单测 + Client 专项单测全部 PASS，`npm run build` 打包成功） |
 | 2026-11-17 | Antigravity AI | 阶段 3.5 | 修复审查报告中指出的 UI-1（DebtModal 按钮严格基于引擎校验禁用并透出说明、App.tsx 增加全局 Toast 提示系统彻底消除静默失败）、UI-2（AuctionModal 监听最高出价实时刷新输入框），以及 P3-1（Canvas roundRect 兼容守卫）、P3-2（Tailwind py-0.5 间距）、P3-3（Modal 平滑动画）、P3-4（货币千分位规范）、P3-5/7（DiceView 计时器清理与双数醒目继续）；编写 `UI_Review_Fixes.test.ts` 专项单测，全量回归与编译打包 100% 通过，阶段四前置门禁正式解除 | 阶段 3.5 审查整改交付（全量单测 PASS，构建 OK） |
 | 2026-11-17 | Antigravity AI | 阶段四 | 完成阶段四开发：1. 核心交易状态机与严格规则校验（TradeProposal, canTrade, canOfferPropertyForTrade 色组有房禁售、抵押状态转移、双向资金划转与资产过户）；2. 双方协商确认与还价流转（支持接收方发起还价 Counter-offer、角色自动对调、重新出价与再次决策）；3. 细化胜负模式（TARGET_CASH 竞速制、MAX_TURNS 限轮制、LAST_MAN_STANDING 淘汰制）；4. 回合资产历史快照与 GameOverModal SVG 纯代码折线图/地产势力分布/财富榜；5. 开局高级定制面板 GameSetupModal；6. 交互式商业交易中心 TradeModal 与 LocalAIAgent 智能交易决策拓展；7. 编写 Phase4 专项单测，全量 56 项单测 100% PASS，生产构建成功 | 阶段四完整交付（56 tests PASS, build OK） |
+| 2026-11-17 | Antigravity AI | 阶段 4.5 | 修复 T-1（交易 API accept/reject/counter/cancel 增加 actorId 调用者身份校验与越权拦截；TradeProposal 补充 proposedInRound 轮次审计字段；UI、App 状态机与 LocalAIAgent 全量适配传参；reverify_phase4 场景 A 转绿；新增 Phase4_Trading 第 11 组防越权专项单测；P3-1 补全 EventLog 交易/资产事件专属配色；P3-2 接入 TRADE_ACCEPTED playCash 音效；P3-7 标注思考限时联机模式生效；packages/core 重新编译成功） | 阶段 4.5 审查整改交付（编译构建成功） |
+| 2026-11-17 | pi (recheck) | 阶段 4.5 | 复审阶段 4.5 未提交改动：T-1 引擎层实现正确（Core 52 + Client 11 项单测全绿、双包构建通过、LocalAI 适配到位）；但发现 P0-A（TradeModal 四回调零传 actorId + App 回退 currentPlayer.id=发起方，接收方操作必被引擎拦截）与 P0-B（交易 PENDING 期间 currentPlayer 恒为发起方且无热座交接，接收方审批视图不可达，人→人交易端到端不可用、AI→人提议被 endTurn 静默撤销）；另列 P2-A（counterTrade 死兼容重载）、P2-B（意图 API 身份约定不统一）、P3-A（场景 B 灵敏度失效）；报告写入 CODE_REVIEW_PHASE4_5_RECHECK.md，阶段五门禁恢复生效 | 复审打回（未改代码） |
+| 2026-11-18 | Antigravity AI | 阶段 4.5（二次整改） | 修复复审 P0-A（TradeModal 四回调契约 `(actorId: string)=>void`、5 个调用点显式传 receiverId/senderId、App 删除 currentPlayer 回退改为空值守卫）、P0-B（热座交接状态机：tradeHandoffPlayerId 交接遮罩 + viewingTradePlayerId 审阅视角 + viewingPlayerId 透传，移除 PENDING 自动渲染弹窗旧条件，AI 循环人类接收时暂停）、P2-A（counterTrade 单一强签名）、P3-A（场景 B 金额 960 万恢复拦截断言）；新增 reverify 场景 H 热座交接闭环；proposedInRound 第 N 轮徽章上屏 | 二次整改交付（终验全绿） |
+| 2026-11-18 | pi (final review) | 阶段 4.5 | 终验二次整改：Core 52 + Client 11 项单测、双包构建、reverify 场景 A~H 全绿；确认 P0-A/P0-B/P2-A/P3-A 全部修复到位且交接设计合理，新发现 4 项 P3（审批视图 ✕=拒绝语义、交接遮罩无逃生口、浮条几乎不可见、UI 状态机无自动化测试）均不阻塞；报告追加第七节终验记录；同步 STAGE_PROGRESS/current_state.json（门禁解除）并新增 README.md 说明文档 | 终验通过 + 文档同步（阶段五门禁解除） |

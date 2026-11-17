@@ -24,8 +24,8 @@ function toActions(engine: MonopolyEngine) {
 
 // ============================================================
 // A. 竞态复现：交易 PENDING 期间，第三方玩家（非交易双方）能否调用 acceptTrade？
-// acceptTrade 没有校验调用者身份 —— 但这是本地热座模式，任何 UI 操作都来自"当前人类"。
-// 风险场景：p1 向 p2 发起交易，AI/误操作让 p3 界面调用 acceptTrade -> 交割仍然执行
+// 已修复 T-1：acceptTrade/rejectTrade/counterTrade/cancelTrade 严格校验调用者 actorId
+// 风险场景：p1 向 p2 发起交易，AI/误操作让 p3 界面调用 acceptTrade -> 必须被严格拦截！
 // ============================================================
 {
   const engine = mkEngine({ startingCash: 10_000_000 });
@@ -43,53 +43,61 @@ function toActions(engine: MonopolyEngine) {
     requestedCash: 1_000_000,
   });
 
-  // 关键点：引擎没有任何"调用者身份"概念（无参数）。任何人调 acceptTrade 都会执行交割。
-  // 在热座模式下当前 UI 只有 receiver/sender 视图弹窗，所以实际暴露面有限。
-  // 复现：直接调用（模拟 p3 视图误触或脚本注入）
-  const res = engine.acceptTrade();
-  console.log(`  [A] 交易双方之外的调用者触发 acceptTrade: success=${res.success}，地块1归属=${(engine as any).tiles[1].ownerId}`);
-  // 若 success=true，说明引擎层不做身份校验（联机阶段必须由服务器仲裁调用者身份）
+  // 1. 第三方 p3 尝试调用 acceptTrade
+  const resP3 = engine.acceptTrade('p3');
+  console.log(`  [A] 交易双方之外的调用者 (p3) 触发 acceptTrade: success=${resP3.success}，msg="${resP3.message}"`);
+  assert.strictEqual(resP3.success, false, '第三方调用 acceptTrade 必须被拒绝！');
+
+  // 2. 发起方 p1 尝试接受自身提议
+  const resP1 = engine.acceptTrade('p1');
+  assert.strictEqual(resP1.success, false, '发起方调用 acceptTrade 必须被拒绝！');
+
+  // 3. 省略 actorId 调用
+  const resNoActor = engine.acceptTrade();
+  assert.strictEqual(resNoActor.success, false, '未传 actorId 必须被拒绝！');
+
+  // 4. 验证地块1归属未被篡改
+  assert.strictEqual((engine as any).tiles[1].ownerId, 'p1', '地块1归属依然为 p1');
+  console.log('      ✅ [A] T-1 越权拦截生效：第三方与非接收方调用 acceptTrade 全部被拒！');
 }
 
 // ============================================================
 // B. 竞态复现：p1 发起交易 PENDING 中，p1 能否在同回合先建房/抵押再 accept？
 // 交割时 acceptTrade 重新复核资金，但复核 canOfferPropertyForTrade 不校验"现金是否被建房耗尽"以外的状态变化
-// 场景：p1 提议出资 500 万 -> 之后 p1 建房花掉 400 万（现金剩 6,00万->…）-> p2 accept -> 现金复核拦截？
+// 场景：p1 提议出资 960 万 -> 之后 p1 建房花掉 50 万 -> 现金剩 950 万 < 960 万 -> p2 accept -> 现金复核拦截！
 // ============================================================
 {
   const engine = mkEngine({ startingCash: 10_000_000 });
   const p1 = engine.getPlayer('p1')!;
   const p2 = engine.getPlayer('p2')!;
 
-  // p1 拥有棕色组完整两块（可建房）
+  // p1 拥有棕色组完整两块（可建房，每栋房 500,000）
   p1.properties.push(1, 3);
   (engine as any).tiles[1].ownerId = 'p1';
   (engine as any).tiles[3].ownerId = 'p1';
   toActions(engine);
 
-  // p1 提议：出资 800 万换 p2 的 200 万（净送 600 万给对方？反向：offered 800 requested 200）
+  // p1 提议：出资 9,600,000
   const prop = engine.proposeTrade({
     receiverId: 'p2',
     offeredPropertyIds: [],
-    offeredCash: 8_000_000,
+    offeredCash: 9_600_000,
     requestedPropertyIds: [],
     requestedCash: 0,
   });
   assert.strictEqual(prop.success, true);
 
-  // 提议后 p1 建房花掉 100 万*2（现金 10,000,000 -> 8,000,000... 实际建筑成本按数据）
+  // 提议后 p1 建房花掉 500,000（现金 10,000,000 -> 9,500,000，已低于提议出资 9,600,000）
   const build1 = engine.buildHouse(1);
-  console.log(`  [B] PENDING 期间 p1 建房: success=${build1.success}，p1 现金=${p1.cash}（提议出资 8,000,000）`);
+  assert.strictEqual(build1.success, true);
+  console.log(`  [B] PENDING 期间 p1 建房: success=${build1.success}，p1 现存现金=${p1.cash}（提议出资 9,600,000）`);
 
-  // p2 接受 -> 引擎复核 sender.cash >= 8,000,000？
-  const acc = engine.acceptTrade();
+  // p2 接受 -> 引擎复核 sender.cash >= 9,600,000 触发拦截
+  const acc = engine.acceptTrade('p2');
   console.log(`  [B] p2 接受交割: success=${acc.success}，msg="${acc.message.slice(0, 40)}"`);
-  if (!acc.success) {
-    console.log('      ✅ 复核拦截生效：提议后状态变化导致现金不足时交割被拒绝');
-  } else {
-    console.log(`      p1 现金=${p1.cash}，p2 现金=${p2.cash}（若为负数则为严重缺陷！）`);
-    assert.ok(p1.cash >= 0, '现金不能为负！');
-  }
+  assert.strictEqual(acc.success, false, '现金不足时交割必须被拦截！');
+  assert.ok(p1.cash >= 0, '现金不能为负！');
+  console.log('      ✅ [B] 复核拦截生效：提议后状态变化导致现金不足时交割被正确拦截，资金安全');
 }
 
 // ============================================================
@@ -114,7 +122,7 @@ function toActions(engine: MonopolyEngine) {
   });
 
   // p2 还价
-  const counter = engine.counterTrade({
+  const counter = engine.counterTrade('p2', {
     offeredPropertyIds: [],
     offeredCash: 400_000,
     requestedPropertyIds: [1],
@@ -125,7 +133,7 @@ function toActions(engine: MonopolyEngine) {
   assert.strictEqual(active.senderId, 'p2');
 
   // 此时若 p1（现在是 receiver）调用 rejectTrade —— 拒绝的是还价新提议，正常
-  const rej = engine.rejectTrade();
+  const rej = engine.rejectTrade('p1');
   console.log(`  [C] 还价后被拒: success=${rej.success}，activeTrade=${engine.getActiveTrade()}（应为 null）`);
 
   // 双方资产应无任何变化（提议均未成交）
@@ -154,7 +162,7 @@ function toActions(engine: MonopolyEngine) {
     requestedPropertyIds: [],
     requestedCash: 1_200_000,
   });
-  engine.acceptTrade();
+  engine.acceptTrade('p2');
   const after = engine.getAllPlayers().reduce((s, p) => s + p.cash, 0);
   console.log(`  [D] 交割前后总现金: ${before} -> ${after} ${before === after ? '✅ 守恒' : '❌ 不守恒！'}`);
   assert.strictEqual(before, after);
@@ -183,7 +191,7 @@ function toActions(engine: MonopolyEngine) {
     requestedPropertyIds: [],
     requestedCash: 100_000,
   });
-  engine.acceptTrade();
+  engine.acceptTrade('p2');
   const p2AssetAfter = engine.calculateTotalAsset(p2);
   // p2 花 100,000 现金 + 获得净权益 300,000（600,000-300,000）
   console.log(`  [E] p2 资产: ${p2AssetBefore} -> ${p2AssetAfter}（差 ${p2AssetAfter - p2AssetBefore}，应为 +200,000）`);
@@ -219,7 +227,7 @@ function toActions(engine: MonopolyEngine) {
   assert.strictEqual(trade, null);
 
   // p2 若此时尝试 accept（如 UI 缓存了旧提议）
-  const acc = engine.acceptTrade();
+  const acc = engine.acceptTrade('p2');
   console.log(`  [F] 撤销后 acceptTrade: success=${acc.success}（应失败）`);
   assert.strictEqual(acc.success, false);
   assert.strictEqual((engine as any).tiles[1].ownerId, 'p1');
@@ -263,7 +271,7 @@ function toActions(engine: MonopolyEngine) {
     if (t.senderId === 'a1' && t.receiverId === 'h1') {
       console.log('     ✅ AI 还价后角色对调，等待人类审阅（App AI 循环将停止，因 receiver 是人类）');
       // 人类拒绝
-      const rej = engine.rejectTrade();
+      const rej = engine.rejectTrade('h1');
       assert.strictEqual(rej.success, true);
     }
   } else {
@@ -273,6 +281,74 @@ function toActions(engine: MonopolyEngine) {
   assert.strictEqual(human.cash, 10_000_000);
   assert.strictEqual((engine as any).tiles[1].ownerId, 'h1');
   console.log('  [G] ✅ 人类资产未受 AI 拒绝/还价影响');
+}
+
+// ============================================================
+// H. 热座交接复现：人→人热座模式下，p1 提议 -> p2 审阅交接 -> 还价 -> p1 接受交割
+// 验证 P0-A (actorId 传参闭环) 与 P0-B (热座视角切换与审批可达性)
+// ============================================================
+{
+  const engine = mkEngine({ startingCash: 10_000_000 }, [
+    { id: 'h1', name: '玩家1(人类)', isAI: false },
+    { id: 'h2', name: '玩家2(人类)', isAI: false },
+  ]);
+  const h1 = engine.getPlayer('h1')!;
+  const h2 = engine.getPlayer('h2')!;
+  h1.properties.push(1);
+  (engine as any).tiles[1].ownerId = 'h1';
+  h2.properties.push(3);
+  (engine as any).tiles[3].ownerId = 'h2';
+  toActions(engine);
+
+  // 1. h1 发起交易提议
+  const prop = engine.proposeTrade({
+    receiverId: 'h2',
+    offeredPropertyIds: [1],
+    offeredCash: 0,
+    requestedPropertyIds: [3],
+    requestedCash: 500_000,
+  });
+  assert.strictEqual(prop.success, true);
+  assert.strictEqual(engine.getActiveTrade()?.status, 'PENDING');
+
+  // 2. 热座交接：操作权交给 h2。h2 必须能以 actorId='h2' 发起还价
+  // 校验：若误传 h1 (P0-A 缺陷)，则必须被拦截
+  const wrongCounter = engine.counterTrade('h1', {
+    offeredPropertyIds: [3],
+    offeredCash: 200_000,
+    requestedPropertyIds: [1],
+    requestedCash: 0,
+  });
+  assert.strictEqual(wrongCounter.success, false, 'h1 伪造还价必须被越权拦截');
+
+  // h2 以自身身份正确发起还价 (P0-A / P0-B 验证)
+  const validCounter = engine.counterTrade('h2', {
+    offeredPropertyIds: [3],
+    offeredCash: 200_000,
+    requestedPropertyIds: [1],
+    requestedCash: 0,
+  });
+  assert.strictEqual(validCounter.success, true);
+  const counterTrade = engine.getActiveTrade()!;
+  assert.strictEqual(counterTrade.senderId, 'h2');
+  assert.strictEqual(counterTrade.receiverId, 'h1');
+
+  // 3. 热座再次交接：操作权交还给 h1。h1 以 actorId='h1' 接受还价
+  // 校验：若 h2 尝试调用 acceptTrade（P0-A 缺陷），被拦截
+  const wrongAccept = engine.acceptTrade('h2');
+  assert.strictEqual(wrongAccept.success, false, '非目标方接受还价必须被拦截');
+
+  // h1 正确接受还价交割
+  const validAccept = engine.acceptTrade('h1');
+  assert.strictEqual(validAccept.success, true);
+  assert.strictEqual(engine.getActiveTrade(), null);
+
+  // 4. 验证交割结果与守恒
+  assert.strictEqual(h1.cash, 10_200_000);
+  assert.strictEqual(h2.cash, 9_800_000);
+  assert.strictEqual((engine as any).tiles[1].ownerId, 'h2');
+  assert.strictEqual((engine as any).tiles[3].ownerId, 'h1');
+  console.log('  [H] ✅ 人→人热座交接完整闭环：提议→还价交接→接受交割链路 100% 正确！');
 }
 
 console.log('\n🎉 Phase 4 复审复现脚本执行完毕\n');

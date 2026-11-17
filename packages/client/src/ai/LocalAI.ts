@@ -187,7 +187,7 @@ export class LocalAIAgent {
     const aiPlayer = engine.getPlayer(trade.receiverId);
     const opponent = engine.getPlayer(trade.senderId);
     if (!aiPlayer || !opponent) {
-      engine.rejectTrade();
+      engine.rejectTrade(trade.receiverId);
       return true;
     }
 
@@ -240,7 +240,7 @@ export class LocalAIAgent {
     // 3. 安全资金底线：索要现金后不能击穿 100 万储备金
     if (trade.requestedCash > 0 && aiPlayer.cash - trade.requestedCash < 1_000_000) {
       if (receivedVal < givenVal * 1.6) {
-        engine.rejectTrade();
+        engine.rejectTrade(aiPlayer.id);
         return true;
       }
     }
@@ -248,14 +248,14 @@ export class LocalAIAgent {
     // 4. 决策与还价
     if (receivedVal >= givenVal * 1.05) {
       // 达到预期价值，接受交易
-      engine.acceptTrade();
+      engine.acceptTrade(aiPlayer.id);
       return true;
     } else if (receivedVal >= givenVal * 0.6) {
       // 差距在可商量还价区间（60%~105%），尝试还价弥补差额
       const diffCash = Math.round((givenVal * 1.1 - receivedVal) / 100_000) * 100_000;
       const counterCash = trade.offeredCash + diffCash;
       if (opponent.cash >= counterCash && counterCash > trade.offeredCash) {
-        const counterRes = engine.counterTrade({
+        const counterRes = engine.counterTrade(aiPlayer.id, {
           offeredPropertyIds: trade.requestedPropertyIds,
           offeredCash: trade.requestedCash,
           requestedPropertyIds: trade.offeredPropertyIds,
@@ -265,11 +265,11 @@ export class LocalAIAgent {
           return true;
         }
       }
-      engine.rejectTrade();
+      engine.rejectTrade(aiPlayer.id);
       return true;
     } else {
       // 严重亏损，直接拒绝
-      engine.rejectTrade();
+      engine.rejectTrade(aiPlayer.id);
       return true;
     }
   }

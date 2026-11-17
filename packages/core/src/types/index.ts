@@ -262,6 +262,7 @@ export interface TradeProposal {
   requestedCash: number;           // 发起方索要的现金金额
   status: TradeStatus;
   createdAt: number;
+  proposedInRound?: number;        // 提议所在游戏轮次（便于联机与日志审计）
   counterProposalId?: string;      // 关联的前序还价 ID
 }
 

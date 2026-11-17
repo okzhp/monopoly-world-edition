@@ -11,6 +11,7 @@ import { COLOR_GROUP_PALETTE, formatCurrency, formatFullCurrency } from '../util
 
 interface TradeModalProps {
   currentPlayer: PlayerState;
+  viewingPlayerId?: string; // P0-B: 支持热座切换视角玩家 ID
   players: readonly PlayerState[];
   tiles: readonly TileRuntimeState[];
   engine: MonopolyEngine;
@@ -24,19 +25,20 @@ interface TradeModalProps {
     requestedPropertyIds: number[];
     requestedCash: number;
   }) => void;
-  onAcceptTrade: () => void;
-  onRejectTrade: () => void;
-  onCounterTrade: (counter: {
+  onAcceptTrade: (actorId: string) => void;
+  onRejectTrade: (actorId: string) => void;
+  onCounterTrade: (actorId: string, counter: {
     offeredPropertyIds: number[];
     offeredCash: number;
     requestedPropertyIds: number[];
     requestedCash: number;
   }) => void;
-  onCancelTrade: () => void;
+  onCancelTrade: (actorId: string) => void;
 }
 
 export const TradeModal: React.FC<TradeModalProps> = ({
   currentPlayer,
+  viewingPlayerId,
   players,
   tiles,
   engine,
@@ -49,22 +51,26 @@ export const TradeModal: React.FC<TradeModalProps> = ({
   onCounterTrade,
   onCancelTrade,
 }) => {
-  // 其他未破产玩家候选
+  // P0-B: 当前弹窗审阅者/查看者（优先 viewingPlayerId，回退 currentPlayer）
+  const viewerId = viewingPlayerId || currentPlayer.id;
+  const viewer = players.find((p) => p.id === viewerId) || currentPlayer;
+
+  // 其他未破产玩家候选（相对于当前查看者 viewer）
   const opponentCandidates = useMemo(
-    () => players.filter((p) => p.id !== currentPlayer.id && !p.isBankrupt),
-    [players, currentPlayer.id]
+    () => players.filter((p) => p.id !== viewer.id && !p.isBankrupt),
+    [players, viewer.id]
   );
 
   // 模式状态：新建交易 / 接收审批 / 还价编辑
-  const isIncoming = activeTrade && activeTrade.status === 'PENDING' && activeTrade.receiverId === currentPlayer.id;
-  const isWaiting = activeTrade && activeTrade.status === 'PENDING' && activeTrade.senderId === currentPlayer.id;
+  const isIncoming = activeTrade && activeTrade.status === 'PENDING' && activeTrade.receiverId === viewer.id;
+  const isWaiting = activeTrade && activeTrade.status === 'PENDING' && activeTrade.senderId === viewer.id;
 
   const [isCounterMode, setIsCounterMode] = useState<boolean>(false);
 
   // 目标玩家选择
   const [selectedOpponentId, setSelectedOpponentId] = useState<string>(() => {
     if (activeTrade) {
-      return activeTrade.receiverId === currentPlayer.id ? activeTrade.senderId : activeTrade.receiverId;
+      return activeTrade.receiverId === viewer.id ? activeTrade.senderId : activeTrade.receiverId;
     }
     if (initialTargetPlayerId && opponentCandidates.some((p) => p.id === initialTargetPlayerId)) {
       return initialTargetPlayerId;
@@ -117,8 +123,8 @@ export const TradeModal: React.FC<TradeModalProps> = ({
 
     if (isCounterMode) {
       // 还价校验：我方为 counterSender，对方为 counterReceiver
-      if (currentPlayer.cash < offeredCash) {
-        return { success: false, message: `您的现金不足（持有 ${formatCurrency(currentPlayer.cash)}）` };
+      if (viewer.cash < offeredCash) {
+        return { success: false, message: `您的现金不足（持有 ${formatCurrency(viewer.cash)}）` };
       }
       if (selectedOpponent.cash < requestedCash) {
         return { success: false, message: `对方现金不足（持有 ${formatCurrency(selectedOpponent.cash)}）` };
@@ -135,7 +141,7 @@ export const TradeModal: React.FC<TradeModalProps> = ({
     }
 
     return engine.validateTradeProposal({
-      senderId: currentPlayer.id,
+      senderId: viewer.id,
       receiverId: selectedOpponent.id,
       offeredPropertyIds,
       offeredCash,
@@ -146,7 +152,7 @@ export const TradeModal: React.FC<TradeModalProps> = ({
     isIncoming,
     isCounterMode,
     selectedOpponent,
-    currentPlayer,
+    viewer,
     offeredPropertyIds,
     offeredCash,
     requestedPropertyIds,
@@ -161,7 +167,7 @@ export const TradeModal: React.FC<TradeModalProps> = ({
 
     // 检测我方是否会集齐
     const myFutureProps = [
-      ...currentPlayer.properties.filter((id) => !offeredPropertyIds.includes(id)),
+      ...viewer.properties.filter((id) => !offeredPropertyIds.includes(id)),
       ...requestedPropertyIds,
     ];
     for (const tileId of requestedPropertyIds) {
@@ -200,13 +206,14 @@ export const TradeModal: React.FC<TradeModalProps> = ({
     }
 
     return alerts;
-  }, [currentPlayer, selectedOpponent, offeredPropertyIds, requestedPropertyIds]);
+  }, [viewer, selectedOpponent, offeredPropertyIds, requestedPropertyIds]);
 
   const handleSubmit = () => {
     if (!selectedOpponent) return;
 
     if (isCounterMode) {
-      onCounterTrade({
+      if (!activeTrade) return;
+      onCounterTrade(activeTrade.receiverId, {
         offeredPropertyIds,
         offeredCash,
         requestedPropertyIds,
@@ -232,8 +239,13 @@ export const TradeModal: React.FC<TradeModalProps> = ({
         <div className="bg-slate-900 border border-amber-500/50 rounded-3xl w-full max-w-md overflow-hidden shadow-2xl p-6 text-center text-slate-100 space-y-4">
           <div className="text-4xl animate-pulse">⏳</div>
           <h2 className="text-xl font-black text-amber-400">交易提议已发出</h2>
-          <div className="text-xs text-slate-300">
-            正在等待【<span className="font-bold text-amber-300">{receiver?.name || activeTrade.receiverId}</span>】考虑与决策...
+          <div className="flex items-center justify-between text-xs text-slate-300">
+            <span>正在等待【<strong className="text-amber-300">{receiver?.name || activeTrade.receiverId}</strong>】考虑与决策...</span>
+            {activeTrade.proposedInRound && (
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-400">
+                第 {activeTrade.proposedInRound} 轮
+              </span>
+            )}
           </div>
 
           <div className="p-3 rounded-2xl bg-slate-800/60 border border-slate-700/60 text-xs text-left space-y-2">
@@ -254,7 +266,7 @@ export const TradeModal: React.FC<TradeModalProps> = ({
           </div>
 
           <button
-            onClick={onCancelTrade}
+            onClick={() => onCancelTrade(activeTrade.senderId)}
             className="w-full py-2.5 rounded-xl font-bold bg-rose-600/80 hover:bg-rose-600 text-white transition active:scale-95 text-xs shadow-md"
           >
             撤回交易提议
@@ -275,12 +287,19 @@ export const TradeModal: React.FC<TradeModalProps> = ({
             <div className="flex items-center gap-2.5">
               <span className="text-3xl">🤝</span>
               <div>
-                <h2 className="text-xl font-black">收到来自【{sender?.name}】的交易提议</h2>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-xl font-black">收到来自【{sender?.name}】的交易提议</h2>
+                  {activeTrade.proposedInRound && (
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-black/20 text-slate-900 font-bold">
+                      第 {activeTrade.proposedInRound} 轮
+                    </span>
+                  )}
+                </div>
                 <div className="text-xs font-semibold opacity-90">请审阅对方出价并做出选择</div>
               </div>
             </div>
             <button
-              onClick={onRejectTrade}
+              onClick={() => onRejectTrade(activeTrade.receiverId)}
               className="w-8 h-8 rounded-full bg-black/20 hover:bg-black/30 flex items-center justify-center font-bold text-slate-900 transition"
             >
               ✕
@@ -385,7 +404,7 @@ export const TradeModal: React.FC<TradeModalProps> = ({
           {/* 审批操作按钮组 */}
           <div className="p-4 bg-slate-950/80 border-t border-slate-800 flex gap-2.5">
             <button
-              onClick={onRejectTrade}
+              onClick={() => onRejectTrade(activeTrade.receiverId)}
               className="flex-1 py-2.5 rounded-xl font-bold bg-slate-800 hover:bg-slate-700 text-rose-300 transition text-xs"
             >
               拒绝 ❌
@@ -397,7 +416,7 @@ export const TradeModal: React.FC<TradeModalProps> = ({
               发起还价 🔁
             </button>
             <button
-              onClick={onAcceptTrade}
+              onClick={() => onAcceptTrade(activeTrade.receiverId)}
               className="flex-1 py-2.5 rounded-xl font-black bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 shadow-lg shadow-emerald-500/20 active:scale-95 transition text-xs"
             >
               同意交易 ✅
@@ -468,7 +487,7 @@ export const TradeModal: React.FC<TradeModalProps> = ({
                 <span>📤</span> 我方出资 (My Offer)
               </span>
               <span className="text-[11px] text-slate-400">
-                现金结余: <strong className="text-emerald-400">{formatCurrency(currentPlayer.cash)}</strong>
+                现金结余: <strong className="text-emerald-400">{formatCurrency(viewer.cash)}</strong>
               </span>
             </div>
 
@@ -478,7 +497,7 @@ export const TradeModal: React.FC<TradeModalProps> = ({
               <input
                 type="number"
                 min={0}
-                max={currentPlayer.cash}
+                max={viewer.cash}
                 step={100_000}
                 value={offeredCash}
                 onChange={(e) => setOfferedCash(Math.max(0, Math.floor(Number(e.target.value) || 0)))}
@@ -489,7 +508,7 @@ export const TradeModal: React.FC<TradeModalProps> = ({
                   <button
                     key={amt}
                     type="button"
-                    onClick={() => setOfferedCash((prev) => Math.min(currentPlayer.cash, prev + amt))}
+                    onClick={() => setOfferedCash((prev) => Math.min(viewer.cash, prev + amt))}
                     className="flex-1 py-1 rounded-lg bg-slate-700/70 hover:bg-slate-700 text-[10px] font-bold text-slate-300 transition"
                   >
                     +{formatCurrency(amt)}
@@ -509,14 +528,14 @@ export const TradeModal: React.FC<TradeModalProps> = ({
             <div className="space-y-1.5 flex-1 flex flex-col min-h-0">
               <span className="text-[11px] font-bold text-slate-300 block">出让地契列表：</span>
               <div className="space-y-1 max-h-48 overflow-y-auto pr-1">
-                {currentPlayer.properties.length === 0 ? (
+                {viewer.properties.length === 0 ? (
                   <div className="text-slate-500 italic py-2">您当前暂无任何地产</div>
                 ) : (
-                  currentPlayer.properties.map((id) => {
+                  viewer.properties.map((id) => {
                     const tile = getTile(id);
                     const pal = tile.colorGroup ? COLOR_GROUP_PALETTE[tile.colorGroup] : null;
                     const isMort = tiles[id]?.isMortgaged;
-                    const tradeCheck = checkPropertyTradeable(currentPlayer.id, id);
+                    const tradeCheck = checkPropertyTradeable(viewer.id, id);
                     const isSelected = offeredPropertyIds.includes(id);
 
                     return (

@@ -280,7 +280,9 @@ export const GameSetupModal: React.FC<GameSetupModalProps> = ({
               </div>
 
               <div>
-                <span className="text-slate-400 block mb-1">回合思考限时：</span>
+                <span className="text-slate-400 block mb-1">
+                  回合思考限时 <span className="text-[10px] text-amber-400/90 font-medium">(联机模式生效)</span>：
+                </span>
                 <select
                   value={turnTimeoutSeconds}
                   onChange={(e) => setTurnTimeoutSeconds(Number(e.target.value))}

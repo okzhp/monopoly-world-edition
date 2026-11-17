@@ -1,11 +1,11 @@
 {
   "project_name": "大富翁中文版（世界之旅）",
   "version": "0.5.0",
-  "last_updated": "2026-11-17T21:30:00+08:00",
-  "current_phase_index": 4.5,
-  "current_phase_name": "阶段 4.5：阶段四审查整改（T-1 交易 actorId 校验）",
-  "status": "PHASE4_REVIEWED_PENDING_T1",
-  "active_task": "修复阶段四审查发现的 T-1（交易 API 无调用者身份校验，本地热座无害、阶段五联机权威仲裁必需），附 P3 顺手项，验收后进入阶段五",
+  "last_updated": "2026-11-18T00:40:00+08:00",
+  "current_phase_index": 5.0,
+  "current_phase_name": "阶段五：WebSocket 权威服务器与多人在线联机",
+  "status": "PHASE4_5_COMPLETED_READY_FOR_PHASE5",
+  "active_task": "搭建 packages/server 权威房间服务器（基于 Colyseus 或 Socket.io），将 MonopolyEngine 部署于服务端作为权威仲裁；意图身份约定已定（见 STAGE_PROGRESS 阶段 4.5 P2-B 决议），必须遵守",
   "completed_tasks": [
     "AGENTS.md 系统规范提示词文档建立",
     "workflow 工作流状态追踪体系建立",
@@ -56,9 +56,13 @@
     "阶段四：终局结算与多维可视化看板 GameOverModal（冠军领奖台、SVG 纯代码平滑资产走势折线图、各玩家名下地产色组/机场/公用设施与房屋地标分布矩阵、财富风云榜）",
     "阶段四：本地轻量 AI 智能交易决策拓展（LocalAIAgent 支持理性评估提议、估值差距不大时主动还价、不平等剥削果断拒绝、距离垄断差一地时主动发起求购）",
     "阶段四：全量测试与构建 100% 通过（Core 51 项单测 + Client 5 项单测全部 PASS，Monorepo 零报错编译打包成功）",
-    "阶段四代码审查完成：交易 FSM/开局配置/终局可视化逐行审阅 + 62 项单测全绿 + Monorepo 构建成功 + reverify_phase4 七组竞态复现（守恒/还价链/撤销安全/抵押净权益/建房竞态拦截/AI 角色对调全通过）；发现 T-1（acceptTrade 等交易 API 无调用者身份概念，第三方可触发交割——本地无害、联机必须修）1 项 P2 与 7 项 P3，报告写入 workflow/CODE_REVIEW_PHASE4.md"
+    "阶段四代码审查完成：交易 FSM/开局配置/终局可视化逐行审阅 + 62 项单测全绿 + Monorepo 构建成功 + reverify_phase4 七组竞态复现（守恒/还价链/撤销安全/抵押净权益/建房竞态拦截/AI 角色对调全通过）；发现 T-1（acceptTrade 等交易 API 无调用者身份概念，第三方可触发交割——本地无害、联机必须修）1 项 P2 与 7 项 P3，报告写入 workflow/CODE_REVIEW_PHASE4.md",
+    "阶段 4.5：修复 T-1（acceptTrade/rejectTrade/counterTrade/cancelTrade 四个 API 增加 actorId 校验与越权拦截；TradeProposal 补充 proposedInRound 轮次审计字段；UI 与 LocalAIAgent 传参改造；reverify_phase4 场景 A 转绿；新增 Phase4_Trading 第 11 组防越权专项单测；P3-1 补全 EventLog 交易/资产事件配色；P3-2 接入 TRADE_ACCEPTED playCash 音效；P3-7 标注思考限时联机生效；packages/core 重新编译成功）",
+    "阶段 4.5 复审：pi 独立复审认定引擎层 T-1 实现正确（Core 52 + Client 11 项单测全绿、构建通过），但发现 P0-A（TradeModal 零传 actorId + App 回退 currentPlayer.id，接收方操作必然被拦）与 P0-B（交易 PENDING 期间 currentPlayer 恒为发起方，接收方审批视图热座不可达，人→人交易端到端不可用），阶段五门禁恢复生效",
+    "阶段 4.5 二次整改：P0-A（TradeModal 四回调契约显式 actorId + App 空值守卫）、P0-B（热座交接状态机：交接遮罩 + 审阅视角透传 + AI 循环人类接收时暂停）、P2-A（counterTrade 单一强签名）、P3-A（场景 B 灵敏度恢复）、新增 reverify 场景 H 热座交接闭环",
+    "阶段 4.5 终验：pi 终验全绿（Core 52 + Client 11 项单测、双包构建、reverify A~H），P0 修复确认到位，P2-B 意图身份约定写入规范，README.md 说明文档建立，阶段五门禁正式解除"
   ],
-  "next_task": "修复 T-1（交易四 API 增加 actorId 校验 + UI 传参 + 回归）与 P3-1/2（事件配色与音效），验收后启动阶段五：WebSocket 权威服务器",
+  "next_task": "搭建 packages/server 权威房间服务器：会话映射仲裁 + 意图协议（带 seq 与 actorId）+ 全量/增量状态广播 + 房间创建加入准备 + 断线重连与超时代打",
   "tech_stack": {
     "language": "TypeScript",
     "architecture": "Monorepo (packages/core, packages/client, packages/server)",
@@ -73,9 +77,9 @@
     "phase_2_5": "阶段一/二审查缺陷修复 (BUG-01~14 全部修复验收通过，门禁完全解除)",
     "phase_3": "本地单机/热座 UI 交互与动画 (已完成并验收通过)",
     "phase_3_5": "阶段三审查整改 (UI-1/UI-2 与 P3 修复完成并通过 pi 独立终验，门禁完全解除)",
-    "phase_4": "开局房间配置与玩家交易系统 (已交付并通过代码审查；T-1 整改中)",
-    "phase_5": "WebSocket 权威服务器与多人在线联机 (待 T-1 验收后启动)",
-    "phase_4_5": "阶段四审查整改 (T-1 交易 actorId 校验，阶段五前置门禁)"
+    "phase_4": "开局房间配置与玩家交易系统 (已交付并通过代码审查)",
+    "phase_4_5": "阶段四审查整改 (T-1 + P0-A/P0-B + P2/P3 全部完成并通过 pi 终验，门禁解除)",
+    "phase_5": "WebSocket 权威服务器与多人在线联机 (就绪待启动，身份约定已定)"
   },
-  "review_report": "workflow/CODE_REVIEW_PHASE4.md（T-1 待修复，其余验收通过）"
+  "review_report": "workflow/CODE_REVIEW_PHASE4_5_RECHECK.md（P0-A/P0-B 二次整改终验通过，门禁解除）"
 }

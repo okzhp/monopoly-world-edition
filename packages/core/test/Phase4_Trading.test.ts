@@ -169,7 +169,7 @@ console.log('🧪 Starting Monopoly Phase 4 Trading & Room Rules Unit Tests...\n
   assert.strictEqual(engine.getActiveTrade()?.status, 'PENDING');
 
   // p2 接受交易
-  const acceptRes = engine.acceptTrade();
+  const acceptRes = engine.acceptTrade('p2');
   assert.strictEqual(acceptRes.success, true);
   assert.strictEqual(engine.getActiveTrade(), null, '交易完成后 activeTrade 清空');
 
@@ -214,7 +214,7 @@ console.log('🧪 Starting Monopoly Phase 4 Trading & Room Rules Unit Tests...\n
   });
   assert.strictEqual(engine.getActiveTrade()?.status, 'PENDING');
 
-  const rejectRes = engine.rejectTrade();
+  const rejectRes = engine.rejectTrade('p2');
   assert.strictEqual(rejectRes.success, true);
   assert.strictEqual(engine.getActiveTrade(), null);
 
@@ -226,7 +226,7 @@ console.log('🧪 Starting Monopoly Phase 4 Trading & Room Rules Unit Tests...\n
     requestedPropertyIds: [],
     requestedCash: 2_000_000,
   });
-  const cancelRes = engine.cancelTrade();
+  const cancelRes = engine.cancelTrade('p1');
   assert.strictEqual(cancelRes.success, true);
   assert.strictEqual(engine.getActiveTrade(), null);
 
@@ -256,7 +256,7 @@ console.log('🧪 Starting Monopoly Phase 4 Trading & Room Rules Unit Tests...\n
   });
 
   // p2 觉得 1,000,000 太多，提出还价：只出 200,000 现金
-  const counterRes = engine.counterTrade({
+  const counterRes = engine.counterTrade('p2', {
     offeredPropertyIds: [3],
     offeredCash: 200_000,
     requestedPropertyIds: [1],
@@ -272,7 +272,7 @@ console.log('🧪 Starting Monopoly Phase 4 Trading & Room Rules Unit Tests...\n
   assert.deepStrictEqual(active?.offeredPropertyIds, [3]);
 
   // p1 接受还价
-  const acceptCounterRes = engine.acceptTrade();
+  const acceptCounterRes = engine.acceptTrade('p1');
   assert.strictEqual(acceptCounterRes.success, true);
   assert.strictEqual(p1.properties.includes(3), true, 'p1 获得地块 3');
   assert.strictEqual(p2.properties.includes(1), true, 'p2 获得地块 1');
@@ -346,6 +346,66 @@ console.log('🧪 Starting Monopoly Phase 4 Trading & Room Rules Unit Tests...\n
   assert.ok(history.length >= 2, '走完一轮后应记录第 2 轮资产快照');
   assert.strictEqual(history[1].round, 2);
   console.log('  ✅ PASS: 回合资产快照 (RoundAssetRecord) 实时记录与快照完整');
+}
+
+// 11. T-1 专项：交易 API 调用者身份校验 (actorId 权限隔离与防越权)
+{
+  const engine = setupEngine({ startingCash: 10_000_000 });
+  const p1 = engine.getPlayer('p1')!;
+  const p2 = engine.getPlayer('p2')!;
+  p1.properties.push(1);
+  engine['tiles'][1].ownerId = 'p1';
+  advanceToActionsAllowed(engine);
+
+  engine.proposeTrade({
+    receiverId: 'p2',
+    offeredPropertyIds: [1],
+    offeredCash: 0,
+    requestedPropertyIds: [],
+    requestedCash: 500_000,
+  });
+
+  // 1. 第三方 p3 尝试 acceptTrade 应被拦截
+  const resP3Accept = engine.acceptTrade('p3');
+  assert.strictEqual(resP3Accept.success, false);
+  assert.match(resP3Accept.message, /越权拦截/);
+
+  // 2. 发起方 p1 尝试 acceptTrade 应被拦截
+  const resP1Accept = engine.acceptTrade('p1');
+  assert.strictEqual(resP1Accept.success, false);
+  assert.match(resP1Accept.message, /越权拦截/);
+
+  // 3. 省略 actorId 应被拦截
+  const resEmptyAccept = engine.acceptTrade();
+  assert.strictEqual(resEmptyAccept.success, false);
+  assert.match(resEmptyAccept.message, /越权拦截/);
+
+  // 4. 第三方 p3 尝试 rejectTrade 应被拦截
+  const resP3Reject = engine.rejectTrade('p3');
+  assert.strictEqual(resP3Reject.success, false);
+  assert.match(resP3Reject.message, /越权拦截/);
+
+  // 5. 第三方 p3 尝试 counterTrade 应被拦截
+  const resP3Counter = engine.counterTrade('p3', {
+    offeredPropertyIds: [],
+    offeredCash: 100_000,
+    requestedPropertyIds: [1],
+    requestedCash: 0,
+  });
+  assert.strictEqual(resP3Counter.success, false);
+  assert.match(resP3Counter.message, /越权拦截/);
+
+  // 6. 目标方 p2 尝试 cancelTrade 应被拦截 (仅 sender p1 可撤回)
+  const resP2Cancel = engine.cancelTrade('p2');
+  assert.strictEqual(resP2Cancel.success, false);
+  assert.match(resP2Cancel.message, /越权拦截/);
+
+  // 7. 发起方 p1 撤回提议成功
+  const resP1Cancel = engine.cancelTrade('p1');
+  assert.strictEqual(resP1Cancel.success, true);
+  assert.strictEqual(engine.getActiveTrade(), null);
+
+  console.log('  ✅ PASS: T-1 调用者身份 actorId 权限校验全面拦截越权与第三方操作');
 }
 
 console.log('\n🎉 ALL Phase 4 Trading & Room Rules Unit Tests PASSED Successfully!\n');
