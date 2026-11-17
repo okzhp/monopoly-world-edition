@@ -402,8 +402,8 @@ runTest('税收汇入免费停车场奖池并由停泊者独享', () => {
 
   // 结束回合轮到 p2
   if (engine.getTurnPhase() === 'ACTIONS_ALLOWED') engine.endTurn();
-  // 因为 p1 投出双数再次轮到 p1，我们让 p1 结束行动转到 p2
-  engine.diceRoller.enqueueRoll(1, 2);
+  // 因为 p1 投出双数再次轮到 p1，我们让 p1 掷出 5 点落在 9(墨尔本·地产格)，放弃购买并结束行动转到 p2
+  engine.diceRoller.enqueueRoll(2, 3);
   engine.rollDice();
   if (engine.getTurnPhase() === 'AWAITING_BUY_DECISION') engine.passProperty();
   engine.endTurn();

@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc",
-    "test": "node --experimental-strip-types test/MonopolyEngine.test.ts && node --experimental-strip-types test/Phase2_Assets.test.ts",
+    "test": "node --experimental-strip-types test/MonopolyEngine.test.ts && node --experimental-strip-types test/Phase2_Assets.test.ts && node --experimental-strip-types test/Phase2_5_Regression.test.ts && node --experimental-strip-types test/Phase4_Trading.test.ts",
     "simulate": "node --experimental-strip-types test/simulate.ts",
     "typecheck": "tsc --noEmit"
   },

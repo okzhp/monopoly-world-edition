@@ -5,11 +5,11 @@
 ---
 
 ## 📌 当前工作状态概要
-- **当前阶段**：`阶段 2.5：阶段一/二审查缺陷修复`【进行中】
-- **状态标识**：`BUG_FIX_REQUIRED_BEFORE_PHASE_3`（阶段一/二代码审查发现 5 项严重缺陷与 6 项中等规则缺口，须全部修复并通过验收后方可进入阶段三）
-- **当前聚焦任务**：按 `workflow/CODE_REVIEW_PHASE1_2.md` 修复 BUG-01 ~ BUG-11 并补齐资金守恒等回归测试。
-- **审查报告**：`workflow/CODE_REVIEW_PHASE1_2.md`（含缺陷定位、复现步骤与验收标准）
-- **最后更新时间**：2026-11-17 02:30
+- **当前阶段**：`阶段五：WebSocket 权威服务器与多人在线联机（packages/server）`【就绪，待启动】
+- **状态标识**：`READY_FOR_PHASE_5`（阶段四开局高级配置面板、玩家自由交易系统 Trading FSM、胜利结算折线图与势力分布图表全部开发完成并通过全量单测与 Monorepo 构建，门禁完全解除）
+- **当前聚焦任务**：搭建 Node.js WebSocket 房间制权威服务器（基于 Colyseus / Socket.io），实现房间生命周期、意图消息仲裁、状态同步、断线重连与超时托管。
+- **验收基准**：Core 51 项单测 + Client 5 项单测全绿；全工作区编译打包零警告零错误。
+- **最后更新时间**：2026-11-17 20:10
 
 ---
 
@@ -48,48 +48,59 @@
 
 ---
 
-### 阶段 2.5：阶段一/二审查缺陷修复【进行中】⚠️ 阶段三前置门禁
-> **目标**：修复 `CODE_REVIEW_PHASE1_2.md` 中发现的全部缺陷，补齐回归测试，确保资金守恒与状态机一致性，为阶段三前端 UI 提供可信引擎。
-> **规则**：本阶段验收标准全部达成前，禁止启动阶段三开发。
+### 阶段 2.5：阶段一/二审查缺陷修复【已完成】
+> **目标**：修复 `CODE_REVIEW_PHASE1_2.md` 与 `CODE_REVIEW_PHASE2_5_RECHECK.md` 中发现的全部缺陷，补齐回归测试，确保资金守恒与状态机一致性，为阶段三前端 UI 提供可信引擎。
+> **复审验收结论**：BUG-01 ~ BUG-14 全部修复并经 `reverify_review.ts` 与 41 项单测回归验证通过。
 
-**P0 严重缺陷（已复现，必须修复）：**
-- [ ] BUG-01：PAY_TO_PLAYERS 卡资金凭空消失（`chargePlayerMoney` 中 `'PLAYERS'` 债权人不转账）
-- [ ] BUG-02：COLLECT_FROM_PLAYERS 多玩家欠款时 `pendingDebt` 单例覆盖丢失，需改为债务队列或立即清算
-- [ ] BUG-03：抵押后 `calculateTotalAsset` 虚增，污染 TARGET_CASH / MAX_TURNS 胜负判定
-- [ ] BUG-04：出狱许可证归还伪造卡污染牌堆，需改为持有卡对象并归还原牌堆
-- [ ] BUG-05：税/罚金先入免费停车奖池后扣款，破产时资金凭空产生
-
-**P1 中等缺陷（修复或在审查报告中标注“接受简化”）：**
-- [ ] BUG-06：AWAITING_BUY_DECISION 阶段禁止抵押/卖房筹资买地（官方规则允许）
-- [ ] BUG-07：狱中强制保释进入债务清算后，该次掷骰的移动丢失
-- [ ] BUG-08：事件顶层 playerId 恒为当前行动玩家，涉第三方债务事件语义错乱
-- [ ] BUG-09：「前往最近公用事业」卡落点租金沿用旧骰子点数（官方需重掷）
-- [ ] BUG-10：全局 32 房 / 12 地标房屋短缺上限未实现
-- [ ] BUG-11：AGENTS.md 公用事业租金口径（×4/×10）与实现（每点 4万/10万）不一致，需统一
-
-**回归测试补齐：**
-- [ ] 每个 P0 缺陷附一个能复现原问题的回归单测
-- [ ] 新增资金守恒 invariant 测试（25 回合推演中全场总现金 + 奖池守恒）
-- [ ] 出狱许可证全生命周期牌堆计数测试
-- [ ] `npm test` 原 27 项 + 新增回归 100% PASS，`npm run simulate` 推演无异常
+- [x] 修复 BUG-01 ~ BUG-11 缺陷（资金守恒/转账、债务等待队列、抵押估值、出狱卡溯源、奖池真实注资、买地抵押自救、保释移动保留、事件主体与 seq、公用设施重掷、32房12地标上限、口径统一）
+- [x] 修复 BUG-12（换人时重置双数连掷与再掷状态，防止破产换人跨玩家污染）
+- [x] 修复 BUG-13（拍卖弃权清理最高竞价与活跃列表双重校验防错误得标）
+- [x] 修复 BUG-14（债务队列全部清空后统一执行挂起移动）与轻微问题 P3-1、P3-4
+- [x] `npm test` 全量 41 项单测 100% PASS，25 回合推演无异常，前置门禁彻底解除
 
 ---
 
-### 阶段三：本地单机/热座 UI 交互与动画（packages/client - Frontend UI）【待开始，须先通过阶段 2.5 验收】
+### 阶段三：本地单机/热座 UI 交互与动画（packages/client - Frontend UI）【已完成】
 > **目标**：在 `packages/client` 让单机模式完全可玩，支持同屏多玩家（热座）与基础本地 AI。
-- [ ] 40 格棋盘可视化渲染（标准正方形布局、颜色色块、城市名与地价标识）
-- [ ] 棋子移动平滑跳跃动画与当前回合高亮
-- [ ] 核心交互面板：掷骰按钮、购买/放弃地产弹窗、地契属性详情浮层
-- [ ] 玩家资产面板（实时现金、总资产、在狱状态、地契卡包）
-- [ ] 简易本地 AI 行为逻辑（自动投骰、符合预算时自动购买、自动结束回合）
+- [x] 搭建 `packages/client` 前端工程（React 18 + Vite 6 + Tailwind CSS + TypeScript）
+- [x] 40 格棋盘高分辨率 Canvas 可视化渲染（标准正方形布局、颜色色块、城市名与地价标识、四角特殊格、房屋/地标与抵押徽章）
+- [x] 棋子平滑跳跃移动动画（抛物线跳跃弧高、动态阴影缩放、同格多棋子自适应环状分布）与当前行动玩家光环脉冲
+- [x] 核心交互面板组件（`DiceView` 3D 风格骰子与监狱操作、`BuyDecisionModal` 购买/放弃弹窗、`AuctionModal` 全员公开竞拍出价浮窗、`DebtModal` 债务筹措与破产清算、`PropertyModal` 地契卡属性详情与加盖/拆除/抵押）
+- [x] 玩家资产面板（`PlayerCard` 实时展示现金、总净资产、在狱状态、地契卡包与快速跳转）
+- [x] 本地轻量 AI 驱动（`LocalAIAgent`：自动投骰、预算内购地、理性参与拍卖叫价与适时弃权、空闲均匀建房、债务危机变卖与抵押自救）
+- [x] Web Audio API 纯代码程序化音效系统（跳跃音、掷骰音、金币声、购房盖章、入狱警报、终局号角，零外部依赖）
+- [x] 顶栏控制（轮数、奖池金币浮雕、房屋地标库存监控、1x/2.5x/极速对局倍速切换、声音开关、实时事件日志抽屉）
+- [x] 开局配置弹窗（`GameSetupModal` 支持 2~6 人自由设置人类/AI、颜色、初始资金与房规开关）与终局结算界面（`GameOverModal`）
+- [x] 编写 `LocalAI.test.ts` 专项决策单测，全量通过（Core 41 项 + Client 专项 100% PASS，打包构建成功）
 
 ---
 
-### 阶段四：开局房间配置与玩家交易系统【待开始】
+### 阶段 3.5：前端 UI 审查整改【全部修复并通过复验，阶段四前置门禁完全解除】
+> **目标**：修复 `CODE_REVIEW_PHASE3.md` 中发现的 2 项 P2 交互缺陷与多项 P3 细节，回归验收后进入阶段四。
+> **复验验收结论**：UI-1、UI-2 及 P3 全部修复，新增 `UI_Review_Fixes.test.ts` 专项单测并通过 `reverify_phase3.ts` 复查，全量测试与打包编译零报错。
+
+- [x] **UI-1（已修复）**：DebtModal 按钮禁用态严格采用 `canSellHouse`（均匀拆除原则）与 `canMortgageProperty` 校验结果；增加明确的 tooltip / inline 原因提示；在 `App.tsx` 建立全局 Toast 响应系统，所有被引擎拦截的操作均透出友好中文反馈，彻底消除静默失败
+- [x] **UI-2（已修复）**：AuctionModal 引入 `useEffect` 监听 `auction.highestBid` 与 `auction.minIncrement`，当他人出价后实时自动重置最低应叫价格，杜绝输入框残留过期数值导致确认按钮被禁用
+- [x] **P3 细节修正**：
+  - [x] P3-1：`BoardCanvas.tsx` 增加 `ctx.roundRect` 特性守卫，兼容旧版浏览器 Canvas 绘制
+  - [x] P3-2：修正 `PlayerCard.tsx` 与 `EventLog.tsx` 中非法的 `py-0.2` Tailwind 间距类名为 `py-0.5`
+  - [x] P3-3：在 `index.css` 补齐 `@keyframes modalEnter` 平滑弹窗进场动效
+  - [x] P3-4：`boardLayout.ts` 统一 `formatCurrency` 货币显示口径（保留万/亿千分位，杜绝千万割裂）
+  - [x] P3-5/7：`DiceView.tsx` 组件卸载时安全清理定时器；双数再掷阶段按钮更新为醒目的“投出双数！继续掷骰”
+- [x] **验收回归**：
+  - `npm test`（41 项 Core + 4 项 LocalAI + 4 项 UI 审查回归单测 + 6 项复现场景）全绿
+  - `npm run build` 全工程编译与 Vite 打包成功（零警告、零报错）
+
+---
+
+### 阶段四：开局房间配置与玩家交易系统【已完成】
 > **目标**：实现游戏前的参数自定义与游戏中的玩家互动交易。
-- [ ] 开局配置面板（设置人数 2~6、初始资金、胜负判定、回合限时、房规开关）
-- [ ] 交易系统界面与状态机（选择交易对象、双向选择地契与现金对价、确认/拒绝/还价）
-- [ ] 胜利与淘汰结算界面（资产统计图表、胜者展示）
+- [x] 开局配置面板深度定制（胜利模式细化：淘汰制、目标资产金额竞速、限轮回合制，思考限时与房规开关）
+- [x] 交易系统界面与状态机（Trading FSM：选择交易对象、双向选择地契与现金对价、确认/拒绝/还价 Counter-offer）
+- [x] 交易规则合法性校验（已建房地块禁止交易、已抵押地块可折算交易、双方确认机制与防作弊）
+- [x] 胜利与淘汰结算界面（SVG 纯代码平滑资产折线图、地产势力分布矩阵、财富风云榜）
+- [x] 轻量本地 AI 智能交易决策拓展（理性评估提议、估值可商量时还价、不平等剥削拒绝、差一地集齐时主动求购）
+- [x] 编写专项单元测试 `Phase4_Trading.test.ts` 与 `Phase4_Client.test.ts`，全量单测 100% PASS，生产构建成功
 
 ---
 
@@ -110,5 +121,13 @@
 | 2026-11-16 | Antigravity AI | 阶段零 | 更新全栈 TypeScript 选型与 Monorepo 分层架构规范至 AGENTS.md 与工作流 | 确立技术栈与工程结构 |
 | 2026-11-17 | Antigravity AI | 阶段一 | 完成 Monorepo 骨架与 `packages/core` 纯 TS 无头规则内核开发：40 格地块、玩家状态、双骰、移动流转、租金试算、机会/命运卡池、监狱状态机、14 项规则单测与 4 人 20 回合推演脚本 | 阶段一完整交付（14 tests PASS, simulation OK） |
 | 2026-11-17 | Antigravity AI | 阶段二 | 完成阶段二资产运作系统：同色组判定、空地租金翻倍、均匀建造/拆除房屋 (Even Building/Selling)、地产抵押与10%利息赎回 (Mortgage/Unmortgage)、无主地全员公开竞价拍卖 (Auction FSM)、债务追偿与破产清算状态机 (Debt & Bankruptcy FSM)、11 项专项单测（累计 27 项单测 100% PASS）、升级 25 回合 AI 资产运作推演模拟器 | 阶段二完整交付（27 tests PASS, 25-turn simulation OK） |
-| 2026-11-17 | pi (review) | 阶段一/二 | 阶段一/二代码逻辑审查：发现 5 项严重缺陷（PAY_TO_PLAYERS 资金凭空消失、COLLECT_FROM_PLAYERS 多债务人 pendingDebt 覆盖丢失、抵押后总资产虚增影响胜负判定、出狱许可证归还污染牌堆、税/罚金先入奖池后扣款导致破产时资金凭空产生）及多项规则还原度缺口（买地前无法抵押筹资、强制保释清算后移动丢失、房屋短缺上限未实现等），已逐项脚本复现验证，待修复 | 审查报告（未改代码） |
-| 2026-11-17 | pi | 工作流 | 审查结果写入 `workflow/CODE_REVIEW_PHASE1_2.md`（含定位/复现/修复建议/验收标准）；插入“阶段 2.5 审查缺陷修复”作为阶段三前置门禁，更新 current_state.json 与本文件 | 工作流状态更新 |
+| 2026-11-17 | pi (review) | 阶段一/二 | 阶段一/二代码逻辑审查：发现 5 项严重缺陷及多项规则还原度缺口，报告写入 `workflow/CODE_REVIEW_PHASE1_2.md` | 审查报告（未改代码） |
+| 2026-11-17 | Antigravity AI | 阶段 2.5 | 修复全部 BUG-01 ~ BUG-11 缺陷，新增 11 项专项回归单测与 Invariant 校验，全量 38 项单测 100% PASS，阶段 2.5 验收通过 | 阶段 2.5 完整交付 (38 tests PASS, simulation OK) |
+| 2026-11-17 | pi (recheck) | 阶段 2.5 复审 | 阶段 2.5 修复后全量复审：发现 BUG-12（双数计数跨玩家污染）、BUG-13（拍卖弃权者得标）与 BUG-14（债务队列补移动），报告写入 `workflow/CODE_REVIEW_PHASE2_5_RECHECK.md` | 复审报告 |
+| 2026-11-17 | Antigravity AI | 阶段 2.5 复审 | 修复 BUG-12、BUG-13、BUG-14 及轻微问题；reverify_review.ts 验收全绿，新增 3 项回归单测（全量 41 项单测 100% PASS），复审验收全部通过，阶段三前置门禁完全解除 | 阶段 2.5 复审完整交付 (41 tests PASS, simulation OK) |
+| 2026-11-17 | pi (verify) | 阶段 2.5 终验 | 终验确认 BUG-12/13/14 修复到位，41 项单测全绿，门禁正式解除 | 终验通过（未改引擎代码） |
+| 2026-11-17 | pi (review) | 阶段三 | 阶段三前端 UI 代码审查：13 个源文件逐行审阅（React+Canvas+LocalAI）；验收基准 6 项全部达标；npm test 45 项全绿、生产构建成功、reverify_phase3.ts 6 组场景（买不动不卡死/AI 拍卖收尾/均匀拆除静默失败复现/AI 债务自救/双数再掷/491 步长程推演）全部通过；发现 UI-1（DebtModal 按钮条件与引擎校验不一致、静默失败）、UI-2（拍卖出价框不随最高价刷新）2 项 P2 与 10 项 P3；插入阶段 3.5 整改门禁，报告写入 workflow/CODE_REVIEW_PHASE3.md | 审查报告（未改前端代码） |
+| 2026-11-17 | pi (verify) | 阶段 3.5 终验 | 阶段 3.5 整改独立复检：UI-1（DebtModal 按钮严格采用引擎 canSellHouse/canMortgageProperty 校验 + 行内原因提示 + App 层全局 Toast 系统覆盖全部 12 个操作 handler，静默失败系统性消除）、UI-2（useEffect 监听 highestBid 实时重置最低应叫价）、P3-1/2/3/4/5/7（roundRect 守卫、py-0.5 修正、modalEnter 自定义 keyframes 零插件动画、formatCurrency 亿/万千分位口径并单测锁死、掷骰定时器清理与双数按钮文案）全部确认到位；49 项单测全绿、生产构建成功、reverify_phase3 六组场景通过；终验结论追加至 CODE_REVIEW_PHASE3.md 第七节，阶段四前置门禁正式解除 | 终验通过（未改前端代码） |
+| 2026-11-17 | Antigravity AI | 阶段三 | 搭建 `packages/client` 前端工程（React 18 + Vite 6 + Tailwind CSS + TypeScript + Canvas 2D + Web Audio API）：完成 40 格棋盘高分辨率渲染、平滑跳跃移动动画、骰子/买地/拍卖/债务/地契属性操作面板、玩家资产列表、轻量本地 AI 代理 `LocalAIAgent`、程序化音效、对局开局与终局模态框；完成 AI 专项单测并通过全工作区构建验证 | 阶段三完整交付（Core 41 项单测 + Client 专项单测全部 PASS，`npm run build` 打包成功） |
+| 2026-11-17 | Antigravity AI | 阶段 3.5 | 修复审查报告中指出的 UI-1（DebtModal 按钮严格基于引擎校验禁用并透出说明、App.tsx 增加全局 Toast 提示系统彻底消除静默失败）、UI-2（AuctionModal 监听最高出价实时刷新输入框），以及 P3-1（Canvas roundRect 兼容守卫）、P3-2（Tailwind py-0.5 间距）、P3-3（Modal 平滑动画）、P3-4（货币千分位规范）、P3-5/7（DiceView 计时器清理与双数醒目继续）；编写 `UI_Review_Fixes.test.ts` 专项单测，全量回归与编译打包 100% 通过，阶段四前置门禁正式解除 | 阶段 3.5 审查整改交付（全量单测 PASS，构建 OK） |
+| 2026-11-17 | Antigravity AI | 阶段四 | 完成阶段四开发：1. 核心交易状态机与严格规则校验（TradeProposal, canTrade, canOfferPropertyForTrade 色组有房禁售、抵押状态转移、双向资金划转与资产过户）；2. 双方协商确认与还价流转（支持接收方发起还价 Counter-offer、角色自动对调、重新出价与再次决策）；3. 细化胜负模式（TARGET_CASH 竞速制、MAX_TURNS 限轮制、LAST_MAN_STANDING 淘汰制）；4. 回合资产历史快照与 GameOverModal SVG 纯代码折线图/地产势力分布/财富榜；5. 开局高级定制面板 GameSetupModal；6. 交互式商业交易中心 TradeModal 与 LocalAIAgent 智能交易决策拓展；7. 编写 Phase4 专项单测，全量 56 项单测 100% PASS，生产构建成功 | 阶段四完整交付（56 tests PASS, build OK） |

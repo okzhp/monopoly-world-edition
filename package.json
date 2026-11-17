@@ -7,6 +7,13 @@
     "packages/*"
   ],
   "scripts": {
+    "test": "npm run test:core && npm run test:client",
+    "build": "npm run build:core && npm run build:client",
+    "dev": "npm --workspace=@monopoly/client run dev",
+    "dev:client": "npm --workspace=@monopoly/client run dev",
+    "build:client": "npm --workspace=@monopoly/client run build",
+    "test:client": "npm --workspace=@monopoly/client run test",
+    "simulate": "npm run simulate:core",
     "test:core": "npm --workspace=@monopoly/core run test",
     "simulate:core": "npm --workspace=@monopoly/core run simulate",
     "build:core": "npm --workspace=@monopoly/core run build"

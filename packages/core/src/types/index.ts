@@ -64,6 +64,7 @@ export interface PlayerState {
   inJail: boolean;                  // 是否正在监狱服刑
   jailTurns: number;                // 连续在狱回合数 (0 ~ 3)
   getOutOfJailCards: number;        // 持有的“出狱许可证”数量
+  heldJailCards?: CardDefinition[]; // 持有的“出狱许可证”实体卡列表（用于精确溯源与归还）
   properties: number[];             // 持有的地块 ID 列表
   isBankrupt: boolean;              // 是否已破产淘汰
   bankruptTo?: string | null;       // 破产清算对象（'BANK' 或 获胜债权人 ID）
@@ -182,6 +183,11 @@ export type GameEventType =
   | 'OUT_OF_JAIL'
   | 'JAIL_PAY_FAILED'
   | 'BANKRUPT'
+  | 'TRADE_PROPOSED'
+  | 'TRADE_ACCEPTED'
+  | 'TRADE_REJECTED'
+  | 'TRADE_COUNTERED'
+  | 'TRADE_CANCELLED'
   | 'TURN_END'
   | 'GAME_OVER';
 
@@ -189,6 +195,7 @@ export type GameEventType =
  * 引擎事件对象
  */
 export interface GameEvent {
+  seq: number;
   type: GameEventType;
   playerId?: string;
   message: string;
@@ -236,3 +243,33 @@ export interface ActionResult {
   message: string;
   data?: Record<string, unknown>;
 }
+
+/**
+ * 交易提议状态
+ */
+export type TradeStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'COUNTERED' | 'CANCELLED';
+
+/**
+ * 玩家间双向自由交易提议数据结构
+ */
+export interface TradeProposal {
+  readonly id: string;
+  readonly senderId: string;       // 发起方玩家 ID
+  readonly receiverId: string;     // 目标方玩家 ID
+  offeredPropertyIds: number[];    // 发起方出让的地契 ID 列表
+  offeredCash: number;             // 发起方出资的现金金额
+  requestedPropertyIds: number[];  // 发起方索要的地契 ID 列表
+  requestedCash: number;           // 发起方索要的现金金额
+  status: TradeStatus;
+  createdAt: number;
+  counterProposalId?: string;      // 关联的前序还价 ID
+}
+
+/**
+ * 回合资产记录（用于结算阶段资产折线图）
+ */
+export interface RoundAssetRecord {
+  round: number;
+  assets: Record<string, number>;  // playerId -> 总资产折算值
+}
+
