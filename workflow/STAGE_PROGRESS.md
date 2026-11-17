@@ -5,11 +5,11 @@
 ---
 
 ## 📌 当前工作状态概要
-- **当前阶段**：`阶段五：WebSocket 权威服务器与多人在线联机（packages/server）`【就绪，待启动】
-- **状态标识**：`READY_FOR_PHASE_5`（阶段四开局高级配置面板、玩家自由交易系统 Trading FSM、胜利结算折线图与势力分布图表全部开发完成并通过全量单测与 Monorepo 构建，门禁完全解除）
-- **当前聚焦任务**：搭建 Node.js WebSocket 房间制权威服务器（基于 Colyseus / Socket.io），实现房间生命周期、意图消息仲裁、状态同步、断线重连与超时托管。
-- **验收基准**：Core 51 项单测 + Client 5 项单测全绿；全工作区编译打包零警告零错误。
-- **最后更新时间**：2026-11-17 20:10
+- **当前阶段**：`阶段 4.5：阶段四审查整改（T-1 交易 actorId 校验）`【进行中，阶段五前置门禁】
+- **状态标识**：`PHASE4_REVIEWED_PENDING_T1`（阶段四代码审查完成：功能完整、守恒正确、验收通过；reverify_phase4 七组竞态复现六组全绿；T-1（交易 API 无调用者身份校验）为阶段五联机权威仲裁前置必修项）
+- **当前聚焦任务**：修复 T-1 —— acceptTrade/rejectTrade/counterTrade/cancelTrade 增加 actorId 参数与身份校验，UI 传参改造，回归 62 项单测。
+- **审查与验收报告**：`workflow/CODE_REVIEW_PHASE4.md`（阶段四审查报告）
+- **最后更新时间**：2026-11-17 21:30
 
 ---
 
@@ -104,6 +104,22 @@
 
 ---
 
+### 阶段 4.5：阶段四审查整改【进行中，阶段五前置门禁】
+> **目标**：修复 `CODE_REVIEW_PHASE4.md` 中的 T-1，补齐交易 API 调用者身份校验，为阶段五联机权威仲裁铺路。
+
+**P2 必修（阶段五前置）：**
+- [ ] T-1：交易 API 无调用者身份 —— `acceptTrade()` 等四个方法无参数不校验调用者，第三方（非交易双方）调用 `acceptTrade()` 可直接触发交割（复现场景 A 实锤）。本地热座下 UI 仅对交易双方渲染弹窗故无害；联机模式下客户端伪造 accept 意图将放行越权交割。修复：四 API 增加 `actorId` 参数（accept/reject 校验为 receiver、counter 校验为 receiver、cancel 校验为 sender），UI 传当前玩家 id。
+
+**P3 顺手项：**
+- [ ] P3-1 EventLog 补 5 个 TRADE_* 事件配色；P3-2 交易达成接入 playCash 音效
+- [ ] P3-7 GameSetupModal 思考限时标注"联机模式生效"
+
+**验收标准：**
+- [ ] reverify_phase4.ts 场景 A 转绿（第三方调用被拒）
+- [ ] `npm test` 62 项全量回归 PASS
+
+---
+
 ### 阶段五：WebSocket 权威服务器与多人在线联机（packages/server）【待开始】
 > **目标**：将单机游戏平滑迁移至多人网络联机架构。
 - [ ] Node.js 房间制权威服务器搭建（基于 Colyseus 或 Socket.io）
@@ -128,6 +144,7 @@
 | 2026-11-17 | pi (verify) | 阶段 2.5 终验 | 终验确认 BUG-12/13/14 修复到位，41 项单测全绿，门禁正式解除 | 终验通过（未改引擎代码） |
 | 2026-11-17 | pi (review) | 阶段三 | 阶段三前端 UI 代码审查：13 个源文件逐行审阅（React+Canvas+LocalAI）；验收基准 6 项全部达标；npm test 45 项全绿、生产构建成功、reverify_phase3.ts 6 组场景（买不动不卡死/AI 拍卖收尾/均匀拆除静默失败复现/AI 债务自救/双数再掷/491 步长程推演）全部通过；发现 UI-1（DebtModal 按钮条件与引擎校验不一致、静默失败）、UI-2（拍卖出价框不随最高价刷新）2 项 P2 与 10 项 P3；插入阶段 3.5 整改门禁，报告写入 workflow/CODE_REVIEW_PHASE3.md | 审查报告（未改前端代码） |
 | 2026-11-17 | pi (verify) | 阶段 3.5 终验 | 阶段 3.5 整改独立复检：UI-1（DebtModal 按钮严格采用引擎 canSellHouse/canMortgageProperty 校验 + 行内原因提示 + App 层全局 Toast 系统覆盖全部 12 个操作 handler，静默失败系统性消除）、UI-2（useEffect 监听 highestBid 实时重置最低应叫价）、P3-1/2/3/4/5/7（roundRect 守卫、py-0.5 修正、modalEnter 自定义 keyframes 零插件动画、formatCurrency 亿/万千分位口径并单测锁死、掷骰定时器清理与双数按钮文案）全部确认到位；49 项单测全绿、生产构建成功、reverify_phase3 六组场景通过；终验结论追加至 CODE_REVIEW_PHASE3.md 第七节，阶段四前置门禁正式解除 | 终验通过（未改前端代码） |
+| 2026-11-17 | pi (review) | 阶段四 | 阶段四交易系统与房间配置代码审查：引擎交易 FSM 与全部 UI 逐行审阅；62 项单测全绿、Monorepo 构建成功、reverify_phase4 七组竞态复现（资金守恒、还价链零泄漏、endTurn 撤销安全、抵押地契净权益、PENDING 建房竞态拦截、AI 还价角色对调均通过）；发现 T-1（交易 API 无调用者身份，第三方可触发交割——本地热座无害、阶段五权威仲裁必修）1 项 P2 与 7 项 P3；插入阶段 4.5 整改门禁，报告写入 workflow/CODE_REVIEW_PHASE4.md | 审查报告（未改代码） |
 | 2026-11-17 | Antigravity AI | 阶段三 | 搭建 `packages/client` 前端工程（React 18 + Vite 6 + Tailwind CSS + TypeScript + Canvas 2D + Web Audio API）：完成 40 格棋盘高分辨率渲染、平滑跳跃移动动画、骰子/买地/拍卖/债务/地契属性操作面板、玩家资产列表、轻量本地 AI 代理 `LocalAIAgent`、程序化音效、对局开局与终局模态框；完成 AI 专项单测并通过全工作区构建验证 | 阶段三完整交付（Core 41 项单测 + Client 专项单测全部 PASS，`npm run build` 打包成功） |
 | 2026-11-17 | Antigravity AI | 阶段 3.5 | 修复审查报告中指出的 UI-1（DebtModal 按钮严格基于引擎校验禁用并透出说明、App.tsx 增加全局 Toast 提示系统彻底消除静默失败）、UI-2（AuctionModal 监听最高出价实时刷新输入框），以及 P3-1（Canvas roundRect 兼容守卫）、P3-2（Tailwind py-0.5 间距）、P3-3（Modal 平滑动画）、P3-4（货币千分位规范）、P3-5/7（DiceView 计时器清理与双数醒目继续）；编写 `UI_Review_Fixes.test.ts` 专项单测，全量回归与编译打包 100% 通过，阶段四前置门禁正式解除 | 阶段 3.5 审查整改交付（全量单测 PASS，构建 OK） |
 | 2026-11-17 | Antigravity AI | 阶段四 | 完成阶段四开发：1. 核心交易状态机与严格规则校验（TradeProposal, canTrade, canOfferPropertyForTrade 色组有房禁售、抵押状态转移、双向资金划转与资产过户）；2. 双方协商确认与还价流转（支持接收方发起还价 Counter-offer、角色自动对调、重新出价与再次决策）；3. 细化胜负模式（TARGET_CASH 竞速制、MAX_TURNS 限轮制、LAST_MAN_STANDING 淘汰制）；4. 回合资产历史快照与 GameOverModal SVG 纯代码折线图/地产势力分布/财富榜；5. 开局高级定制面板 GameSetupModal；6. 交互式商业交易中心 TradeModal 与 LocalAIAgent 智能交易决策拓展；7. 编写 Phase4 专项单测，全量 56 项单测 100% PASS，生产构建成功 | 阶段四完整交付（56 tests PASS, build OK） |

@@ -1,11 +1,11 @@
 {
   "project_name": "大富翁中文版（世界之旅）",
   "version": "0.5.0",
-  "last_updated": "2026-11-17T20:10:00+08:00",
-  "current_phase_index": 5,
-  "current_phase_name": "阶段五：WebSocket 权威服务器与多人在线联机",
-  "status": "READY_FOR_PHASE_5",
-  "active_task": "阶段五：搭建 Node.js WebSocket 房间制权威服务器（Colyseus/Socket.io），状态全量/增量同步与断线重连",
+  "last_updated": "2026-11-17T21:30:00+08:00",
+  "current_phase_index": 4.5,
+  "current_phase_name": "阶段 4.5：阶段四审查整改（T-1 交易 actorId 校验）",
+  "status": "PHASE4_REVIEWED_PENDING_T1",
+  "active_task": "修复阶段四审查发现的 T-1（交易 API 无调用者身份校验，本地热座无害、阶段五联机权威仲裁必需），附 P3 顺手项，验收后进入阶段五",
   "completed_tasks": [
     "AGENTS.md 系统规范提示词文档建立",
     "workflow 工作流状态追踪体系建立",
@@ -55,9 +55,10 @@
     "阶段四：开局房间高级定制面板 GameSetupModal（胜利模式三种深度选择、目标资产/轮数限额调节、思考限时、自由交易与房规开关）",
     "阶段四：终局结算与多维可视化看板 GameOverModal（冠军领奖台、SVG 纯代码平滑资产走势折线图、各玩家名下地产色组/机场/公用设施与房屋地标分布矩阵、财富风云榜）",
     "阶段四：本地轻量 AI 智能交易决策拓展（LocalAIAgent 支持理性评估提议、估值差距不大时主动还价、不平等剥削果断拒绝、距离垄断差一地时主动发起求购）",
-    "阶段四：全量测试与构建 100% 通过（Core 51 项单测 + Client 5 项单测全部 PASS，Monorepo 零报错编译打包成功）"
+    "阶段四：全量测试与构建 100% 通过（Core 51 项单测 + Client 5 项单测全部 PASS，Monorepo 零报错编译打包成功）",
+    "阶段四代码审查完成：交易 FSM/开局配置/终局可视化逐行审阅 + 62 项单测全绿 + Monorepo 构建成功 + reverify_phase4 七组竞态复现（守恒/还价链/撤销安全/抵押净权益/建房竞态拦截/AI 角色对调全通过）；发现 T-1（acceptTrade 等交易 API 无调用者身份概念，第三方可触发交割——本地无害、联机必须修）1 项 P2 与 7 项 P3，报告写入 workflow/CODE_REVIEW_PHASE4.md"
   ],
-  "next_task": "阶段五：搭建 Node.js WebSocket 房间制权威服务器（Colyseus/Socket.io），实现房间管理、权威状态同步、断线重连与托管",
+  "next_task": "修复 T-1（交易四 API 增加 actorId 校验 + UI 传参 + 回归）与 P3-1/2（事件配色与音效），验收后启动阶段五：WebSocket 权威服务器",
   "tech_stack": {
     "language": "TypeScript",
     "architecture": "Monorepo (packages/core, packages/client, packages/server)",
@@ -72,8 +73,9 @@
     "phase_2_5": "阶段一/二审查缺陷修复 (BUG-01~14 全部修复验收通过，门禁完全解除)",
     "phase_3": "本地单机/热座 UI 交互与动画 (已完成并验收通过)",
     "phase_3_5": "阶段三审查整改 (UI-1/UI-2 与 P3 修复完成并通过 pi 独立终验，门禁完全解除)",
-    "phase_4": "开局房间配置与玩家交易系统 (已完成并通过全量单测与生产构建)",
-    "phase_5": "WebSocket 权威服务器与多人联机同步 (就绪，可启动)"
+    "phase_4": "开局房间配置与玩家交易系统 (已交付并通过代码审查；T-1 整改中)",
+    "phase_5": "WebSocket 权威服务器与多人在线联机 (待 T-1 验收后启动)",
+    "phase_4_5": "阶段四审查整改 (T-1 交易 actorId 校验，阶段五前置门禁)"
   },
-  "review_report": "阶段四开发与全量测试、构建 100% 验收通过"
+  "review_report": "workflow/CODE_REVIEW_PHASE4.md（T-1 待修复，其余验收通过）"
 }
