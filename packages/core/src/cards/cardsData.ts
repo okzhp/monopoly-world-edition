@@ -16,8 +16,8 @@ export const CHANCE_CARDS: readonly CardDefinition[] = [
   {
     id: 'chance_advance_tokyo',
     deck: 'CHANCE',
-    title: '进军东京',
-    description: '前往东京(21)。若经过起点，领取薪水。',
+    title: '进军巴黎',
+    description: '前往巴黎(21)。若经过起点，领取薪水。',
     action: 'ADVANCE_TO',
     targetTileId: 21,
     collectSalaryIfPassGo: true,
@@ -25,8 +25,8 @@ export const CHANCE_CARDS: readonly CardDefinition[] = [
   {
     id: 'chance_advance_london',
     deck: 'CHANCE',
-    title: '直飞伦敦',
-    description: '前往伦敦(14)。若经过起点，领取薪水。',
+    title: '直飞新加坡',
+    description: '前往新加坡(14)。若经过起点，领取薪水。',
     action: 'ADVANCE_TO',
     targetTileId: 14,
     collectSalaryIfPassGo: true,
@@ -34,8 +34,8 @@ export const CHANCE_CARDS: readonly CardDefinition[] = [
   {
     id: 'chance_advance_beijing',
     deck: 'CHANCE',
-    title: '探访北京',
-    description: '前往北京(8)。若经过起点，领取薪水。',
+    title: '探访孟买',
+    description: '前往孟买(8)。若经过起点，领取薪水。',
     action: 'ADVANCE_TO',
     targetTileId: 8,
     collectSalaryIfPassGo: true,
@@ -43,8 +43,8 @@ export const CHANCE_CARDS: readonly CardDefinition[] = [
   {
     id: 'chance_advance_singapore',
     deck: 'CHANCE',
-    title: '直达新加坡',
-    description: '前往新加坡(39)。若经过起点，领取薪水。',
+    title: '直达北京',
+    description: '前往北京(39)。若经过起点，领取薪水。',
     action: 'ADVANCE_TO',
     targetTileId: 39,
     collectSalaryIfPassGo: true,
@@ -139,7 +139,7 @@ export const CHANCE_CARDS: readonly CardDefinition[] = [
 ];
 
 /**
- * 16 张命运行李箱卡 (Community Chest Cards)
+ * 16 张命运卡 (Community Chest Cards)
  */
 export const COMMUNITY_CHEST_CARDS: readonly CardDefinition[] = [
   {
