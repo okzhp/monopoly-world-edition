@@ -16,8 +16,8 @@ export const BOARD_TILES: readonly TileDefinition[] = [
   // 1: 棕色 1 (开罗)
   {
     id: 1,
-    name: '开罗',
-    nameEn: 'Cairo',
+    name: '马尔代夫',
+    nameEn: 'Maldives',
     type: 'PROPERTY',
     colorGroup: 'BROWN',
     price: 600_000,
@@ -28,7 +28,7 @@ export const BOARD_TILES: readonly TileDefinition[] = [
   // 2: 命运行李箱 (Community Chest)
   {
     id: 2,
-    name: '命运行李箱',
+    name: '命运',
     nameEn: 'Community Chest',
     type: 'CHEST',
     description: '抽取一张命运行李箱卡片，执行卡面指令。',
@@ -36,8 +36,8 @@ export const BOARD_TILES: readonly TileDefinition[] = [
   // 3: 棕色 2 (格但斯克)
   {
     id: 3,
-    name: '格但斯克',
-    nameEn: 'Gdynia',
+    name: '夏威夷',
+    nameEn: 'Hawaii',
     type: 'PROPERTY',
     colorGroup: 'BROWN',
     price: 600_000,
@@ -51,8 +51,8 @@ export const BOARD_TILES: readonly TileDefinition[] = [
     name: '所得税',
     nameEn: 'Income Tax',
     type: 'TAX',
-    taxAmount: 2_000_000,
-    description: '缴纳所得税 2,000,000。',
+    taxAmount: 1_000_000,
+    description: '缴纳所得税 1,000,000。',
   },
   // 5: 跨洲航班 1 (北京首都国际机场)
   {
@@ -67,8 +67,8 @@ export const BOARD_TILES: readonly TileDefinition[] = [
   // 6: 浅蓝 1 (利马)
   {
     id: 6,
-    name: '利马',
-    nameEn: 'Lima',
+    name: '迪拜',
+    nameEn: 'Dubai',
     type: 'PROPERTY',
     colorGroup: 'LIGHT_BLUE',
     price: 1_000_000,
@@ -87,8 +87,8 @@ export const BOARD_TILES: readonly TileDefinition[] = [
   // 8: 浅蓝 2 (北京)
   {
     id: 8,
-    name: '北京',
-    nameEn: 'Beijing',
+    name: '孟买',
+    nameEn: 'Mumbai',
     type: 'PROPERTY',
     colorGroup: 'LIGHT_BLUE',
     price: 1_000_000,
@@ -99,8 +99,8 @@ export const BOARD_TILES: readonly TileDefinition[] = [
   // 9: 浅蓝 3 (墨尔本)
   {
     id: 9,
-    name: '墨尔本',
-    nameEn: 'Melbourne',
+    name: '莫斯科',
+    nameEn: 'Moscow',
     type: 'PROPERTY',
     colorGroup: 'LIGHT_BLUE',
     price: 1_200_000,
@@ -119,8 +119,8 @@ export const BOARD_TILES: readonly TileDefinition[] = [
   // 11: 粉红 1 (雅典)
   {
     id: 11,
-    name: '雅典',
-    nameEn: 'Athens',
+    name: '曼谷',
+    nameEn: 'Bangkok',
     type: 'PROPERTY',
     colorGroup: 'PINK',
     price: 1_400_000,
@@ -141,8 +141,8 @@ export const BOARD_TILES: readonly TileDefinition[] = [
   // 13: 粉红 2 (开普敦)
   {
     id: 13,
-    name: '开普敦',
-    nameEn: 'Cape Town',
+    name: '吉隆坡',
+    nameEn: 'Kuala Lumpur',
     type: 'PROPERTY',
     colorGroup: 'PINK',
     price: 1_400_000,
@@ -153,8 +153,8 @@ export const BOARD_TILES: readonly TileDefinition[] = [
   // 14: 粉红 3 (伦敦)
   {
     id: 14,
-    name: '伦敦',
-    nameEn: 'London',
+    name: '新加坡',
+    nameEn: 'Singapore',
     type: 'PROPERTY',
     colorGroup: 'PINK',
     price: 1_600_000,
@@ -175,19 +175,19 @@ export const BOARD_TILES: readonly TileDefinition[] = [
   // 16: 橙色 1 (巴黎)
   {
     id: 16,
-    name: '巴黎',
-    nameEn: 'Paris',
+    name: '大阪',
+    nameEn: 'Osaka',
     type: 'PROPERTY',
     colorGroup: 'ORANGE',
-    price: 1_800_000,
+    price: 1_600_000,
     rentTiers: [140_000, 700_000, 2_000_000, 5_500_000, 7_500_000, 9_500_000],
     houseCost: 1_000_000,
-    mortgageValue: 900_000,
+    mortgageValue: 800_000,
   },
   // 17: 命运行李箱 (Community Chest)
   {
     id: 17,
-    name: '命运行李箱',
+    name: '命运',
     nameEn: 'Community Chest',
     type: 'CHEST',
     description: '抽取一张命运行李箱卡片，执行卡面指令。',
@@ -195,8 +195,8 @@ export const BOARD_TILES: readonly TileDefinition[] = [
   // 18: 橙色 2 (纽约)
   {
     id: 18,
-    name: '纽约',
-    nameEn: 'New York',
+    name: '首尔',
+    nameEn: 'Seoul',
     type: 'PROPERTY',
     colorGroup: 'ORANGE',
     price: 1_800_000,
@@ -207,8 +207,8 @@ export const BOARD_TILES: readonly TileDefinition[] = [
   // 19: 橙色 3 (柏林)
   {
     id: 19,
-    name: '柏林',
-    nameEn: 'Berlin',
+    name: '东京',
+    nameEn: 'Tokyo',
     type: 'PROPERTY',
     colorGroup: 'ORANGE',
     price: 2_000_000,
@@ -227,8 +227,8 @@ export const BOARD_TILES: readonly TileDefinition[] = [
   // 21: 红色 1 (东京)
   {
     id: 21,
-    name: '东京',
-    nameEn: 'Tokyo',
+    name: '巴黎',
+    nameEn: 'Paris',
     type: 'PROPERTY',
     colorGroup: 'RED',
     price: 2_200_000,
@@ -247,8 +247,8 @@ export const BOARD_TILES: readonly TileDefinition[] = [
   // 23: 红色 2 (悉尼)
   {
     id: 23,
-    name: '悉尼',
-    nameEn: 'Sydney',
+    name: '伦敦',
+    nameEn: 'London',
     type: 'PROPERTY',
     colorGroup: 'RED',
     price: 2_200_000,
@@ -259,8 +259,8 @@ export const BOARD_TILES: readonly TileDefinition[] = [
   // 24: 红色 3 (阿姆斯特丹)
   {
     id: 24,
-    name: '阿姆斯特丹',
-    nameEn: 'Amsterdam',
+    name: '柏林',
+    nameEn: 'Berlin',
     type: 'PROPERTY',
     colorGroup: 'RED',
     price: 2_400_000,
@@ -281,8 +281,8 @@ export const BOARD_TILES: readonly TileDefinition[] = [
   // 26: 黄色 1 (罗马)
   {
     id: 26,
-    name: '罗马',
-    nameEn: 'Rome',
+    name: '洛杉矶',
+    nameEn: 'Los Angeles',
     type: 'PROPERTY',
     colorGroup: 'YELLOW',
     price: 2_600_000,
@@ -293,8 +293,8 @@ export const BOARD_TILES: readonly TileDefinition[] = [
   // 27: 黄色 2 (里约热内卢)
   {
     id: 27,
-    name: '里约热内卢',
-    nameEn: 'Rio de Janeiro',
+    name: '芝加哥',
+    nameEn: 'Chicago',
     type: 'PROPERTY',
     colorGroup: 'YELLOW',
     price: 2_600_000,
@@ -315,8 +315,8 @@ export const BOARD_TILES: readonly TileDefinition[] = [
   // 29: 黄色 3 (夏威夷)
   {
     id: 29,
-    name: '夏威夷',
-    nameEn: 'Hawaii',
+    name: '纽约',
+    nameEn: 'New York',
     type: 'PROPERTY',
     colorGroup: 'YELLOW',
     price: 2_800_000,
@@ -335,8 +335,8 @@ export const BOARD_TILES: readonly TileDefinition[] = [
   // 31: 绿色 1 (温哥华)
   {
     id: 31,
-    name: '温哥华',
-    nameEn: 'Vancouver',
+    name: '深圳',
+    nameEn: 'Shenzhen',
     type: 'PROPERTY',
     colorGroup: 'GREEN',
     price: 3_000_000,
@@ -359,7 +359,7 @@ export const BOARD_TILES: readonly TileDefinition[] = [
   // 33: 命运行李箱 (Community Chest)
   {
     id: 33,
-    name: '命运行李箱',
+    name: '命运',
     nameEn: 'Community Chest',
     type: 'CHEST',
     description: '抽取一张命运行李箱卡片，执行卡面指令。',
@@ -367,8 +367,8 @@ export const BOARD_TILES: readonly TileDefinition[] = [
   // 34: 绿色 3 (马德里)
   {
     id: 34,
-    name: '马德里',
-    nameEn: 'Madrid',
+    name: '台北',
+    nameEn: 'Taipei',
     type: 'PROPERTY',
     colorGroup: 'GREEN',
     price: 3_200_000,
@@ -397,8 +397,8 @@ export const BOARD_TILES: readonly TileDefinition[] = [
   // 37: 深蓝 1 (蒙特利尔)
   {
     id: 37,
-    name: '蒙特利尔',
-    nameEn: 'Montreal',
+    name: '上海',
+    nameEn: 'Shanghai',
     type: 'PROPERTY',
     colorGroup: 'DARK_BLUE',
     price: 3_500_000,
@@ -418,8 +418,8 @@ export const BOARD_TILES: readonly TileDefinition[] = [
   // 39: 深蓝 2 (新加坡)
   {
     id: 39,
-    name: '新加坡',
-    nameEn: 'Singapore',
+    name: '北京',
+    nameEn: 'Beijing',
     type: 'PROPERTY',
     colorGroup: 'DARK_BLUE',
     price: 4_000_000,
@@ -453,13 +453,13 @@ export const DEFAULT_GAME_CONFIG = {
   turnTimeoutSeconds: 30,
   startingCash: 15_000_000,
   salaryAmount: 2_000_000,
-  doubleSalaryOnGo: true,
+  doubleSalaryOnGo: false,
   victoryCondition: 'LAST_MAN_STANDING' as const,
   targetCashGoal: 50_000_000,
   maxTurnLimit: 50,
-  mandatoryAuction: true,
-  freeParkingPool: true,
-  jailRentCollection: true,
-  allowTrading: true,
+  mandatoryAuction: false,
+  freeParkingPool: false,
+  jailRentCollection: false,
+  allowTrading: false,
   bailCost: 500_000,
 };
