@@ -16,6 +16,7 @@ import {
   TradeProposal,
   TradeStatus,
   RoundAssetRecord,
+  TeamId,
 } from '../types/index.js';
 import {
   BOARD_TILES,
@@ -35,6 +36,7 @@ export interface EngineInitPlayer {
   name: string;
   isAI?: boolean;
   color?: string;
+  teamId?: TeamId;
 }
 
 export interface GameStateSnapshot {
@@ -49,6 +51,7 @@ export interface GameStateSnapshot {
   players: PlayerState[];
   tiles: TileRuntimeState[];
   winner: PlayerState | null;
+  winnerTeamId: TeamId | null;
   isGameOver: boolean;
   auction: AuctionState | null;
   pendingDebt: DebtState | null;
@@ -77,6 +80,7 @@ export class MonopolyEngine {
   private consecutiveDoubles: number = 0;
   private mustRollAgain: boolean = false;
   private winner: PlayerState | null = null;
+  private winnerTeamId: TeamId | null = null;
 
   // 阶段二新增状态：公开拍卖与债务清算（含债务清算队列）
   private auctionState: AuctionState | null = null;
@@ -97,8 +101,8 @@ export class MonopolyEngine {
     config: Partial<GameConfig> = {},
     customRng?: () => number
   ) {
-    if (players.length < 2 || players.length > 6) {
-      throw new Error(`Player count must be between 2 and 6. Given: ${players.length}`);
+    if (players.length < 2 || players.length > 4) {
+      throw new Error(`Player count must be between 2 and 4. Given: ${players.length}`);
     }
 
     if (config.playerCount !== undefined && config.playerCount !== players.length) {
@@ -108,6 +112,13 @@ export class MonopolyEngine {
     }
 
     this.config = { ...DEFAULT_GAME_CONFIG, ...config, playerCount: players.length };
+    if (this.config.gameMode === 'TEAM_2V2') {
+      if (players.length !== 4) throw new Error('2v2 模式必须恰好有 4 名玩家');
+      const teams = players.map((p, index) => p.teamId ?? (index % 2 === 0 ? 'A' : 'B'));
+      if (teams.filter((id) => id === 'A').length !== 2 || teams.filter((id) => id === 'B').length !== 2) {
+        throw new Error('2v2 模式必须分为 A、B 两队，每队 2 人');
+      }
+    }
     this.diceRoller = new DiceRoller(customRng);
     this.cardDeck = new CardDeckManager(customRng);
 
@@ -137,6 +148,7 @@ export class MonopolyEngine {
       id: p.id,
       name: p.name,
       isAI: !!p.isAI,
+      teamId: this.config.gameMode === 'TEAM_2V2' ? p.teamId ?? (index % 2 === 0 ? 'A' : 'B') : undefined,
       cash: this.config.startingCash,
       position: 0,
       inJail: false,
@@ -487,11 +499,20 @@ export class MonopolyEngine {
             price: tileDef.price,
             canAfford: player.cash >= (tileDef.price ?? 0),
           });
-        } else if (tileRuntime.ownerId === player.id) {
-          // 自有地：巡视名下产业
-          this.emit('LAND_ON_TILE', `【${player.name}】巡视名下产业【${tileDef.name}】。`, {
+        } else if (tileRuntime.ownerId === player.id || this.areTeammates(player.id, tileRuntime.ownerId)) {
+          // 自有地：免费自动建造房屋（需求 8：无需付费，再次落到自己地块自动盖房）
+          const owner = this.getPlayer(tileRuntime.ownerId)!;
+          const teammateLanding = owner.id !== player.id;
+          this.emit('LAND_ON_TILE', teammateLanding
+            ? `【${player.name}】到达队友【${owner.name}】的地产【${tileDef.name}】，队友之间免收租金。`
+            : `【${player.name}】回到名下产业【${tileDef.name}】。`, {
             tileId,
+            ownerId: owner.id,
+            teammateLanding,
           });
+          if (tileDef.type === 'PROPERTY') {
+            this.tryAutoBuildOnLanding(player, tileId);
+          }
           this.turnPhase = 'ACTIONS_ALLOWED';
         } else {
           // 他人地产：结算租金
@@ -704,6 +725,9 @@ export class MonopolyEngine {
       return { success: false, message: '当前并未处于拍卖阶段' };
     }
 
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+      return { success: false, message: '竞拍金额必须为正整数' };
+    }
     const currentBidder = this.getPlayer(this.auctionState.currentBidderId);
     if (!currentBidder) {
       return { success: false, message: '当前叫价玩家不存在' };
@@ -959,7 +983,7 @@ export class MonopolyEngine {
       }
     }
 
-    // 2. 跨洲航班/机场 (AIRPORT)
+    // 2. 铁路交通/火车站 (AIRPORT)
     if (tileDef.type === 'AIRPORT') {
       const airportTiles = [5, 15, 25, 35];
       const count = airportTiles.filter((id) => this.tiles[id].ownerId === owner.id).length;
@@ -969,7 +993,7 @@ export class MonopolyEngine {
         baseRent: AIRPORT_RENTS[0],
         finalRent: rent,
         isFullColorSet: count === 4,
-        multiplierReason: `拥有 ${count} 座跨洲机场枢纽`,
+        multiplierReason: `拥有 ${count} 座火车站`,
       };
     }
 
@@ -1094,13 +1118,49 @@ export class MonopolyEngine {
       };
     }
 
-    // 5. 资金检查
+    // 主动建造按地契成本付费；免费奖励只在再次落到自家地产时触发。
     const cost = tileDef.houseCost ?? 0;
     if (player.cash < cost) {
-      return { success: false, message: `资金不足，建造需要 ${cost}，当前现金仅有 ${player.cash}` };
+      return { success: false, message: '现金不足以支付建造费用' };
+    }
+    return { success: true, message: '允许建造', data: { cost, nextLevel: tileRuntime.houses + 1 } };
+  }
+
+  /**
+   * 落到自己城市地产时的免费自动加盖（需求 8：再次落到自己的地块上自动建造房子，不扣款）
+   * @returns 是否成功加盖
+   */
+  private tryAutoBuildOnLanding(player: PlayerState, tileId: number): boolean {
+    const tileDef = getTile(tileId);
+    const tileRuntime = this.tiles[tileId];
+
+    if (!tileDef.colorGroup || tileRuntime.isMortgaged || tileRuntime.houses >= 5) {
+      return false;
     }
 
-    return { success: true, message: '允许建造', data: { cost, nextLevel: tileRuntime.houses + 1 } };
+    if (tileRuntime.houses === 4 ? this.getTotalBuiltLandmarks() >= 12 : this.getTotalBuiltHouses() >= 32) {
+      return false;
+    }
+    tileRuntime.houses += 1;
+    const isHotel = tileRuntime.houses === 5;
+    const levelText = isHotel ? '地标大厦' : `${tileRuntime.houses} 栋房屋`;
+
+    const owner = this.getPlayer(tileRuntime.ownerId!)!;
+    const teammateLanding = owner.id !== player.id;
+    this.emit('HOUSE_BUILT', teammateLanding
+      ? `🏠【${player.name}】走到队友【${owner.name}】的地产【${tileDef.name}】，为队友免费自动加盖 1 级（当前：${levelText}）！`
+      : `🏠【${player.name}】再次回到自家地产【${tileDef.name}】，免费自动加盖 1 栋房屋（当前：${levelText}）！`, {
+      playerId: player.id,
+      ownerId: owner.id,
+      teammateLanding,
+      tileId,
+      cost: 0,
+      houses: tileRuntime.houses,
+      isHotel,
+      reason: 'AUTO_ON_LAND',
+      remainingCash: player.cash,
+    });
+    return true;
   }
 
   /**
@@ -1115,15 +1175,15 @@ export class MonopolyEngine {
 
     const tileDef = getTile(tileId);
     const tileRuntime = this.tiles[tileId];
-    const cost = tileDef.houseCost!;
 
+    const cost = tileDef.houseCost ?? 0;
     player.cash -= cost;
     tileRuntime.houses += 1;
 
     const isHotel = tileRuntime.houses === 5;
     const levelText = isHotel ? '地标大厦' : `${tileRuntime.houses} 栋房屋`;
 
-    this.emit('HOUSE_BUILT', `🏗️【${player.name}】斥资 ${cost} 在【${tileDef.name}】加盖成功，现已升级为【${levelText}】！`, {
+    this.emit('HOUSE_BUILT', `🏗️【${player.name}】在【${tileDef.name}】支付 ${cost} 加盖成功，现已升级为【${levelText}】！`, {
       playerId: player.id,
       tileId,
       cost,
@@ -1177,8 +1237,11 @@ export class MonopolyEngine {
     const groupTiles = getColorGroupTiles(colorGroup);
 
     // 严格遵守均匀拆除原则（Even Selling）
-    // 必须先从同色组中房屋数最多的地块拆除
-    const maxHousesInGroup = Math.max(...groupTiles.map((t) => this.tiles[t.id].houses));
+    // 自动落地建房允许同色组分属多人；只比较本人持有的同色地产。
+    // 必须先从本人同色组中房屋数最多的地块拆除。
+    const maxHousesInGroup = Math.max(...groupTiles
+      .filter(t => this.tiles[t.id].ownerId === playerId)
+      .map(t => this.tiles[t.id].houses));
     if (tileRuntime.houses < maxHousesInGroup) {
       return {
         success: false,
@@ -1260,12 +1323,13 @@ export class MonopolyEngine {
       return { success: false, message: '该地产已经处于抵押状态，无法重复抵押' };
     }
 
-    // 若为城市地产，该色组内所有地块房屋必须全部为 0 方可抵押
+    // 城市地产：本人持有的同色地产房屋必须全为 0；他人建筑不阻碍变现。
     if (tileDef.type === 'PROPERTY' && tileDef.colorGroup) {
       const groupTiles = getColorGroupTiles(tileDef.colorGroup);
-      const hasAnyBuildings = groupTiles.some((t) => this.tiles[t.id].houses > 0);
+      const hasAnyBuildings = groupTiles.some((t) =>
+        this.tiles[t.id].ownerId === playerId && this.tiles[t.id].houses > 0);
       if (hasAnyBuildings) {
-        return { success: false, message: '该颜色组内存在建有房屋或大厦的地块，必须先变卖所有房屋方可抵押' };
+        return { success: false, message: '本人同色组内存在建有房屋或大厦的地块，请先按多房优先拆卖全部房屋' };
       }
     }
 
@@ -2051,6 +2115,30 @@ export class MonopolyEngine {
   private checkGameOverConditions(): boolean {
     const activePlayers = this.getActivePlayers();
 
+    if (this.config.gameMode === 'TEAM_2V2') {
+      const activeTeams = [...new Set(activePlayers.map((p) => p.teamId!))];
+      let winningTeam: TeamId | undefined;
+      let reason = '';
+      if (activeTeams.length <= 1) {
+        winningTeam = activeTeams[0];
+        reason = '对方队伍已全部破产';
+      } else if (this.config.victoryCondition === 'TARGET_CASH') {
+        winningTeam = activeTeams.find((team) => this.calculateTeamAsset(team) >= (this.config.targetCashGoal ?? 50_000_000));
+        reason = '队伍总资产率先达到目标';
+      } else if (this.config.victoryCondition === 'MAX_TURNS' && this.currentRound > (this.config.maxTurnLimit ?? 50)) {
+        winningTeam = [...activeTeams].sort((a, b) => this.calculateTeamAsset(b) - this.calculateTeamAsset(a))[0];
+        reason = '达到轮数上限，队伍总资产最高';
+      }
+      if (winningTeam) {
+        this.winnerTeamId = winningTeam;
+        this.winner = activePlayers.filter((p) => p.teamId === winningTeam)
+          .sort((a, b) => this.calculateTotalAsset(b) - this.calculateTotalAsset(a))[0] ?? null;
+        this.finishGame(`${winningTeam} 队获胜：${reason}！`);
+        return true;
+      }
+      return false;
+    }
+
     // 1. 经典淘汰制 (LAST_MAN_STANDING)
     if (this.config.victoryCondition === 'LAST_MAN_STANDING') {
       if (activePlayers.length <= 1) {
@@ -2109,6 +2197,7 @@ export class MonopolyEngine {
     this.emit('GAME_OVER', `🏆 游戏结束！${reason}`, {
       winnerId: this.winner?.id,
       winnerName: this.winner?.name,
+      winnerTeamId: this.winnerTeamId,
       totalRounds: this.currentRound,
     });
   }
@@ -2123,6 +2212,18 @@ export class MonopolyEngine {
 
   public getPlayer(id: string): PlayerState | undefined {
     return this.players.find((p) => p.id === id);
+  }
+
+  public areTeammates(firstId: string, secondId: string): boolean {
+    if (this.config.gameMode !== 'TEAM_2V2' || firstId === secondId) return false;
+    const first = this.getPlayer(firstId);
+    const second = this.getPlayer(secondId);
+    return !!first?.teamId && first.teamId === second?.teamId && !first.isBankrupt && !second.isBankrupt;
+  }
+
+  public calculateTeamAsset(teamId: TeamId): number {
+    return this.players.filter((p) => p.teamId === teamId && !p.isBankrupt)
+      .reduce((sum, player) => sum + this.calculateTotalAsset(player), 0);
   }
 
   public getAllPlayers(): readonly PlayerState[] {
@@ -2309,14 +2410,14 @@ export class MonopolyEngine {
     if (sender.cash < proposal.offeredCash) {
       return {
         success: false,
-        message: `发起方【${sender.name}】现金不足（持有 ¥${sender.cash}，提议出资 ¥${proposal.offeredCash}）`,
+        message: `发起方【${sender.name}】现金不足（持有 $${sender.cash}，提议出资 $${proposal.offeredCash}）`,
       };
     }
 
     if (receiver.cash < proposal.requestedCash) {
       return {
         success: false,
-        message: `目标方【${receiver.name}】现金不足（持有 ¥${receiver.cash}，提议索要 ¥${proposal.requestedCash}）`,
+        message: `目标方【${receiver.name}】现金不足（持有 $${receiver.cash}，提议索要 $${proposal.requestedCash}）`,
       };
     }
 
@@ -2581,14 +2682,14 @@ export class MonopolyEngine {
     if (counterSender.cash < counterData.offeredCash) {
       return {
         success: false,
-        message: `还价方【${counterSender.name}】现金不足（持有 ¥${counterSender.cash}，提议出资 ¥${counterData.offeredCash}）`,
+        message: `还价方【${counterSender.name}】现金不足（持有 $${counterSender.cash}，提议出资 $${counterData.offeredCash}）`,
       };
     }
 
     if (counterReceiver.cash < counterData.requestedCash) {
       return {
         success: false,
-        message: `对方【${counterReceiver.name}】现金不足（持有 ¥${counterReceiver.cash}，提议索要 ¥${counterData.requestedCash}）`,
+        message: `对方【${counterReceiver.name}】现金不足（持有 $${counterReceiver.cash}，提议索要 $${counterData.requestedCash}）`,
       };
     }
 
@@ -2720,6 +2821,7 @@ export class MonopolyEngine {
       players: JSON.parse(JSON.stringify(this.players)),
       tiles: JSON.parse(JSON.stringify(this.tiles)),
       winner: this.winner ? JSON.parse(JSON.stringify(this.winner)) : null,
+      winnerTeamId: this.winnerTeamId,
       isGameOver: this.isGameOver(),
       auction: this.auctionState ? JSON.parse(JSON.stringify(this.auctionState)) : null,
       pendingDebt: this.pendingDebt ? JSON.parse(JSON.stringify(this.pendingDebt)) : null,

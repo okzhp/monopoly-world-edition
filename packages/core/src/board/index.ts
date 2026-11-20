@@ -29,7 +29,7 @@ export function getColorGroupSize(colorGroup: ColorGroup): number {
 }
 
 /**
- * 获取所有机场地块
+ * 获取所有火车站地块
  */
 export function getAllAirportTiles(): readonly TileDefinition[] {
   return BOARD_TILES.filter((tile) => tile.type === 'AIRPORT');
@@ -43,7 +43,7 @@ export function getAllUtilityTiles(): readonly TileDefinition[] {
 }
 
 /**
- * 寻找距离指定位置顺时针方向最近的机场索引
+ * 寻找距离指定位置顺时针方向最近的火车站索引
  */
 export function getNearestAirportTileId(currentPosition: number): number {
   const airportIds = [5, 15, 25, 35];

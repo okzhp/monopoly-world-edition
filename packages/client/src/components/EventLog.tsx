@@ -1,12 +1,14 @@
 import React, { useEffect, useRef } from 'react';
-import { GameEvent } from '@monopoly/core';
+import { GameEvent, PlayerState } from '@monopoly/core';
+import { formatEventLogMessage } from '../utils/actionLog.js';
 
 interface EventLogProps {
   events: readonly GameEvent[];
+  players: readonly PlayerState[];
   onClose: () => void;
 }
 
-export const EventLog: React.FC<EventLogProps> = ({ events, onClose }) => {
+export const EventLog: React.FC<EventLogProps> = ({ events, players, onClose }) => {
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -91,7 +93,7 @@ export const EventLog: React.FC<EventLogProps> = ({ events, onClose }) => {
                 </span>
                 <span className="text-slate-500">#{ev.seq}</span>
               </div>
-              <div className="text-slate-200 leading-snug">{ev.message}</div>
+              <div className="text-slate-200 leading-snug">{formatEventLogMessage(ev, players)}</div>
             </div>
           ))
         )}

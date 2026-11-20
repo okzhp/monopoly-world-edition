@@ -7,7 +7,7 @@ import type { TradeProposal, PlayerState } from '@monopoly/core';
 
 /**
  * 本地轻量 AI 决策代理
- * 提供合理的单机博弈决策：投骰、买地、理性竞拍、均匀建房、债务自救、智能交易
+ * 提供合理的单机博弈决策：投骰、买地、理性竞拍、落点自动建房、债务自救、智能交易
  */
 export class LocalAIAgent {
   // 记录最近一次主动提议交易的玩家与轮次标识，防止同一回合内无限重复提议
@@ -141,24 +141,7 @@ export class LocalAIAgent {
       }
 
       case 'ACTIONS_ALLOWED': {
-        // 尝试建房升级
-        let builtAny = false;
-        if (currentPlayer.cash > 2_500_000) {
-          for (const tileId of currentPlayer.properties) {
-            const check = engine.canBuildHouse(currentPlayer.id, tileId);
-            if (check.success) {
-              const res = engine.buildHouse(tileId);
-              if (res.success) {
-                builtAny = true;
-                break; // 下次循环继续
-              }
-            }
-          }
-        }
-
-        if (builtAny) {
-          return true;
-        }
+        // 与人类一致，由引擎在回到自家地产时自动免费加盖。
 
         // 尝试主动交易：同一回合至多尝试一次，如果 AI 仅差 1 块地产集齐色组垄断，且手头现金充裕 (>5,000,000)
         const tradeKey = `${currentPlayer.id}_${engine.getCurrentRound()}`;

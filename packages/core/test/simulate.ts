@@ -271,8 +271,8 @@ console.log('| :--- | :------- | :------------- | :--------- | :------------- | 
 ranking.forEach((p, idx) => {
   const asset = engine.calculateTotalAsset(p);
   const status = p.isBankrupt ? '❌ 破产' : p.inJail ? '⛓️ 服刑' : '✅ 正常';
-  const cashStr = `¥${(p.cash / 10_000).toLocaleString()}万`.padEnd(12);
-  const assetStr = `¥${(asset / 10_000).toLocaleString()}万`.padEnd(12);
+  const cashStr = `$${(p.cash / 10_000).toLocaleString()}`.padEnd(12);
+  const assetStr = `$${(asset / 10_000).toLocaleString()}`.padEnd(12);
   const propCount = `${p.properties.length} 块`.padEnd(8);
   console.log(`| 第${idx + 1}名 | ${p.name.padEnd(6)} | ${cashStr} | ${propCount} | ${assetStr} | ${status} |`);
 });
@@ -293,5 +293,5 @@ for (const p of ranking) {
   }
 }
 
-console.log(`\n🎁 免费停车场累计剩余奖池: ¥${(engine.getFreeParkingPool() / 10_000).toLocaleString()}万`);
+console.log(`\n🎁 免费停车场累计剩余奖池: $${(engine.getFreeParkingPool() / 10_000).toLocaleString()}`);
 console.log('='.repeat(70));

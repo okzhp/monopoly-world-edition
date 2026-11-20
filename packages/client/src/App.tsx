@@ -12,8 +12,9 @@ import { DiceView } from './components/DiceView.js';
 import { PlayerCard } from './components/PlayerCard.js';
 import { BuyDecisionModal } from './components/BuyDecisionModal.js';
 import { AuctionModal } from './components/AuctionModal.js';
-import { DebtModal } from './components/DebtModal.js';
+import { DebtActions } from './components/DebtActions.js';
 import { PropertyModal } from './components/PropertyModal.js';
+import { MortgageConfirmModal } from './components/MortgageConfirmModal.js';
 import { TradeModal } from './components/TradeModal.js';
 import { GameHeader } from './components/GameHeader.js';
 import { EventLog } from './components/EventLog.js';
@@ -22,17 +23,25 @@ import { GameOverModal } from './components/GameOverModal.js';
 import { LocalAIAgent } from './ai/LocalAI.js';
 import { PlayerSetupConfig, GameSpeed } from './types/client.js';
 import { soundFx } from './utils/audio.js';
+import { formatCurrency, getPlayerShortBadge } from './utils/boardLayout.js';
+import { formatPopupEvent } from './utils/actionLog.js';
+import { ThinkingClock, getDecisionContext, executeTimeout } from './utils/turnTimeout.js';
 
 const INITIAL_PLAYERS: PlayerSetupConfig[] = [
   { id: 'p1', name: '玩家 1 (人类)', isAI: false, color: '#ef4444' },
   { id: 'p2', name: '电脑 2 (AI)', isAI: true, color: '#3b82f6' },
-  { id: 'p3', name: '电脑 3 (AI)', isAI: true, color: '#10b981' },
-  { id: 'p4', name: '电脑 4 (AI)', isAI: true, color: '#f59e0b' },
 ];
 
 export const App: React.FC = () => {
   const [engine, setEngine] = useState<MonopolyEngine>(() => {
-    const eng = new MonopolyEngine(INITIAL_PLAYERS);
+    // 需求 12：当前的几个默认设置改为默认关闭
+    const eng = new MonopolyEngine(INITIAL_PLAYERS, {
+      mandatoryAuction: false,
+      freeParkingPool: false,
+      doubleSalaryOnGo: false,
+      jailRentCollection: false,
+      allowTrading: false,
+    });
     eng.start();
     return eng;
   });
@@ -40,6 +49,11 @@ export const App: React.FC = () => {
   const [snapshot, setSnapshot] = useState<GameStateSnapshot>(() => engine.getSnapshot());
   const [events, setEvents] = useState<GameEvent[]>(() => [...engine.getEventHistory()]);
   const [selectedTileId, setSelectedTileId] = useState<number | null>(null);
+  const [interactionMode, setInteractionMode] = useState<'MORTGAGE' | 'UNMORTGAGE' | null>(null);
+  const [confirmMortgage, setConfirmMortgage] = useState<{
+    tileId: number;
+    mode: 'MORTGAGE' | 'UNMORTGAGE';
+  } | null>(null);
   const [showLogs, setShowLogs] = useState<boolean>(false);
   const [showSetup, setShowSetup] = useState<boolean>(false);
   const [showTradeModal, setShowTradeModal] = useState<boolean>(false);
@@ -49,6 +63,32 @@ export const App: React.FC = () => {
   const [speed, setSpeed] = useState<GameSpeed>(1.0);
   const [toast, setToast] = useState<{ message: string; type: 'error' | 'info' | 'success' } | null>(null);
 
+  // 需求 1：行动日志弹窗 (标题原位置，2 秒内淡出)
+  const [actionPopup, setActionPopup] = useState<{ icon: string; text: string; key: number } | null>(null);
+  const actionPopupTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const actionPopupKeyRef = useRef(0);
+
+  // 需求 2：玩家棋子移动中状态守卫 (移动动画结束后方可展示购买弹窗)
+  const [isTokenMoving, setIsTokenMoving] = useState<boolean>(false);
+  const isTokenMovingRef = useRef<boolean>(false);
+  useEffect(() => {
+    isTokenMovingRef.current = isTokenMoving;
+  }, [isTokenMoving]);
+
+  // 棋子移动过程中的落点结算事件暂存
+  const pendingLandingEventRef = useRef<{ icon: string; text: string } | null>(null);
+
+  const triggerActionPopup = useCallback((icon: string, text: string) => {
+    if (actionPopupTimerRef.current) {
+      clearTimeout(actionPopupTimerRef.current);
+      actionPopupTimerRef.current = null;
+    }
+    setActionPopup({ icon, text, key: ++actionPopupKeyRef.current });
+    actionPopupTimerRef.current = setTimeout(() => {
+      setActionPopup(null);
+    }, 2000);
+  }, []);
+
   const showToast = useCallback((message: string, type: 'error' | 'info' | 'success' = 'error') => {
     setToast({ message, type });
     setTimeout(() => {
@@ -56,6 +96,12 @@ export const App: React.FC = () => {
     }, 3200);
   }, []);
 
+  const [isDiceRolling, setIsDiceRolling] = useState(false);
+  const isDiceRollingRef = useRef(false);
+  const diceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [countdown, setCountdown] = useState<{ actorId: string; seconds: number } | null>(null);
+  const pauseClockRef = useRef(false);
+  pauseClockRef.current = showSetup;
   const aiTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   // 绑定引擎事件与状态同步
@@ -64,10 +110,38 @@ export const App: React.FC = () => {
     setEvents([...engine.getEventHistory()]);
   }, [engine]);
 
+  // 行动日志弹窗图标映射
+  const getEventIcon = (type: GameEvent['type']) => {
+    switch (type) {
+      case 'DICE_ROLLED': return '🎲';
+      case 'PROPERTY_BOUGHT': return '🏷️';
+      case 'PROPERTY_PASSED': return '⏭️';
+      case 'RENT_PAID': return '💸';
+      case 'TAX_PAID': return '🧾';
+      case 'HOUSE_BUILT': return '🏠';
+      case 'HOUSE_SOLD': return '🏚️';
+      case 'PROPERTY_MORTGAGED': return '🏦';
+      case 'PROPERTY_UNMORTGAGED': return '🔓';
+      case 'PASS_GO': return '💰';
+      case 'FREE_PARKING_COLLECTED': return '🏆';
+      case 'SENT_TO_JAIL': return '🚨';
+      case 'OUT_OF_JAIL': return '🗝️';
+      case 'CARD_DRAWN': return '🎴';
+      case 'AUCTION_BID': return '🏷️';
+      case 'AUCTION_CONCLUDED': return '🔨';
+      case 'TRADE_ACCEPTED': return '🤝';
+      case 'TRADE_REJECTED': return '❌';
+      case 'BANKRUPT': return '💥';
+      default: return '📢';
+    }
+  };
+
   useEffect(() => {
     const unsub = engine.on((ev) => {
       setEvents((prev) => [...prev, ev]);
       setSnapshot(engine.getSnapshot());
+
+      const popupText = formatPopupEvent(ev, engine.getAllPlayers());
 
       // 自动播放对应音效
       if (ev.type === 'PROPERTY_BOUGHT') soundFx.playBuy();
@@ -81,10 +155,116 @@ export const App: React.FC = () => {
       } else if (ev.type === 'SENT_TO_JAIL') {
         soundFx.playJail();
       }
+
+      // 需求 1：触发顶部 2 秒行动弹窗与动画时序联动
+      if (ev.type === 'DICE_ROLLED') {
+        triggerActionPopup('🎲', popupText);
+        pendingLandingEventRef.current = null;
+      } else if (ev.type === 'PLAYER_MOVE') {
+        isTokenMovingRef.current = true;
+        setIsTokenMoving(true);
+      } else if (
+        ev.type === 'RENT_PAID' ||
+        ev.type === 'TAX_PAID' ||
+        ev.type === 'HOUSE_BUILT' ||
+        ev.type === 'CARD_DRAWN' ||
+        ev.type === 'SENT_TO_JAIL' ||
+        ev.type === 'FREE_PARKING_COLLECTED' ||
+        ev.type === 'PASS_GO'
+      ) {
+        if (isTokenMovingRef.current) {
+          pendingLandingEventRef.current = { icon: getEventIcon(ev.type), text: popupText };
+        } else {
+          triggerActionPopup(getEventIcon(ev.type), popupText);
+        }
+      } else if (
+        ev.type === 'PROPERTY_BOUGHT' ||
+        ev.type === 'PROPERTY_PASSED' ||
+        ev.type === 'PROPERTY_MORTGAGED' ||
+        ev.type === 'PROPERTY_UNMORTGAGED' ||
+        ev.type === 'HOUSE_SOLD' ||
+        ev.type === 'OUT_OF_JAIL' ||
+        ev.type === 'AUCTION_BID' ||
+        ev.type === 'AUCTION_CONCLUDED' ||
+        ev.type === 'TRADE_ACCEPTED' ||
+        ev.type === 'TRADE_REJECTED' ||
+        ev.type === 'BANKRUPT'
+      ) {
+        triggerActionPopup(getEventIcon(ev.type), popupText);
+      }
     });
 
     return () => unsub();
+  }, [engine, triggerActionPopup]);
+
+  // 棋子移动跳跃完成回调
+  const handleMovementComplete = useCallback(() => {
+    isTokenMovingRef.current = false;
+    setIsTokenMoving(false);
+    if (pendingLandingEventRef.current) {
+      triggerActionPopup(pendingLandingEventRef.current.icon, pendingLandingEventRef.current.text);
+      pendingLandingEventRef.current = null;
+    }
+  }, [triggerActionPopup]);
+
+  // Human, AI and timeout rolls share one animation and one engine commit.
+  const beginDiceRoll = useCallback(() => {
+    if (isDiceRollingRef.current || isTokenMovingRef.current || engine.isGameOver()) return;
+    if (engine.getTurnPhase() !== 'TURN_START') return;
+    isDiceRollingRef.current = true;
+    setIsDiceRolling(true);
+    soundFx.playDiceRoll();
+    diceTimerRef.current = setTimeout(() => {
+      try { engine.rollDice(); syncSnapshot(); }
+      catch (error) { showToast(error instanceof Error ? error.message : '掷骰失败'); }
+      finally { isDiceRollingRef.current = false; setIsDiceRolling(false); }
+    }, 700);
+  }, [engine, syncSnapshot, showToast]);
+
+  useEffect(() => () => {
+    if (diceTimerRef.current) clearTimeout(diceTimerRef.current);
+    if (actionPopupTimerRef.current) clearTimeout(actionPopupTimerRef.current);
   }, [engine]);
+
+  // One thinking clock for local humans, hot-seat and AI. Asset operations do
+  // not reset a turn's budget; nested decisions suspend the parent's budget.
+  useEffect(() => {
+    const clock = new ThinkingClock();
+    let notifiedTurnKey: string | null = null;
+    const notifiedActors = new Set<string>();
+    const tick = () => {
+      const context = getDecisionContext(engine);
+      const paused = pauseClockRef.current || isDiceRollingRef.current || isTokenMovingRef.current;
+      const remaining = clock.sample(context, engine.config.turnTimeoutSeconds, Date.now(), paused);
+      const seconds = remaining === null ? null : Math.ceil(remaining / 1000);
+      setCountdown(previous => {
+        if (!context || seconds === null) return previous === null ? previous : null;
+        return previous?.actorId === context.actorId && previous.seconds === seconds
+          ? previous : { actorId: context.actorId, seconds };
+      });
+      if (remaining !== null && remaining <= 0 && !paused && context) {
+        setSelectedTileId(null);
+        setConfirmMortgage(null);
+        setInteractionMode(null);
+        setShowTradeModal(false);
+        setViewingTradePlayerId(null);
+        setTradeHandoffPlayerId(null);
+        executeTimeout(engine, beginDiceRoll);
+        syncSnapshot();
+        if (notifiedTurnKey !== context.turnKey) {
+          notifiedTurnKey = context.turnKey;
+          notifiedActors.clear();
+        }
+        if (!notifiedActors.has(context.actorId)) {
+          notifiedActors.add(context.actorId);
+          triggerActionPopup('⏱️', `P${getPlayerShortBadge(engine.getPlayer(context.actorId)!)} 超时，自动行动`);
+        }
+      }
+    };
+    tick();
+    const timer = setInterval(tick, 100);
+    return () => clearInterval(timer);
+  }, [engine, beginDiceRoll, syncSnapshot, triggerActionPopup]);
 
   // AI 驱动主循环
   useEffect(() => {
@@ -93,7 +273,7 @@ export const App: React.FC = () => {
       aiTimerRef.current = null;
     }
 
-    if (snapshot.isGameOver) return;
+    if (snapshot.isGameOver || isTokenMoving || isDiceRolling || showSetup) return;
 
     // 检查是否需要 AI 执行决策
     const phase = snapshot.turnPhase;
@@ -124,7 +304,13 @@ export const App: React.FC = () => {
     if (shouldRunAI) {
       const delay = speed === 0.3 ? 80 : Math.round(750 / speed);
       aiTimerRef.current = setTimeout(() => {
-        LocalAIAgent.executeStep(engine);
+        const context = getDecisionContext(engine);
+        if (!context || !engine.getPlayer(context.actorId)?.isAI) return;
+        const player = engine.getCurrentPlayer();
+        const jailAction = player.inJail && (player.getOutOfJailCards > 0 ||
+          (player.jailTurns >= 2 && player.cash >= engine.config.bailCost));
+        if (engine.getTurnPhase() === 'TURN_START' && !jailAction && engine.getActiveTrade()?.status !== 'PENDING') beginDiceRoll();
+        else LocalAIAgent.executeStep(engine);
         syncSnapshot();
       }, delay);
     }
@@ -134,7 +320,7 @@ export const App: React.FC = () => {
         clearTimeout(aiTimerRef.current);
       }
     };
-  }, [snapshot, engine, speed, syncSnapshot]);
+  }, [snapshot, engine, speed, syncSnapshot, isTokenMoving, isDiceRolling, showSetup, beginDiceRoll]);
 
   // 监听待响应的交易提议（若接收方为人类，触发热座交接）
   useEffect(() => {
@@ -151,14 +337,7 @@ export const App: React.FC = () => {
   }, [snapshot.activeTrade, snapshot.players, viewingTradePlayerId, tradeHandoffPlayerId, showTradeModal]);
 
   // 操作处理函数
-  const handleRollDice = () => {
-    try {
-      engine.rollDice();
-      syncSnapshot();
-    } catch (e: any) {
-      showToast(e.message || '掷骰失败', 'error');
-    }
-  };
+  const handleRollDice = beginDiceRoll;
 
   const handlePayBail = () => {
     const success = engine.payBail();
@@ -267,6 +446,7 @@ export const App: React.FC = () => {
   };
 
   const handleEndTurn = () => {
+    setInteractionMode(null);
     engine.endTurn();
     syncSnapshot();
   };
@@ -390,14 +570,117 @@ export const App: React.FC = () => {
   const handleStartNewGame = (playersConfig: PlayerSetupConfig[], config: Partial<GameConfig>) => {
     const newEngine = new MonopolyEngine(playersConfig, config);
     newEngine.start();
+    if (diceTimerRef.current) clearTimeout(diceTimerRef.current);
+    isDiceRollingRef.current = false;
+    setIsDiceRolling(false);
+    setCountdown(null);
     setEngine(newEngine);
     setSnapshot(newEngine.getSnapshot());
     setEvents([...newEngine.getEventHistory()]);
+    setSelectedTileId(null);
+    setInteractionMode(null);
+    setConfirmMortgage(null);
+    setShowTradeModal(false);
+    setTradeTargetPlayerId(undefined);
+    setTradeHandoffPlayerId(null);
+    setViewingTradePlayerId(null);
+    isTokenMovingRef.current = false;
+    setIsTokenMoving(false);
+    pendingLandingEventRef.current = null;
+    if (actionPopupTimerRef.current) clearTimeout(actionPopupTimerRef.current);
+    setActionPopup(null);
+    setToast(null);
     setShowSetup(false);
   };
 
   const currentPlayer = snapshot.players.find((p) => p.id === snapshot.currentPlayerId) || snapshot.players[0];
   const isHumanTurn = !currentPlayer.isAI;
+  const debt = snapshot.turnPhase === 'BANKRUPTCY_CLEARING' ? snapshot.pendingDebt : null;
+  const operatingPlayer = debt ? snapshot.players.find(p => p.id === debt.debtorId)! : currentPlayer;
+  const canOperate = !operatingPlayer.isAI;
+
+  // 需求 11：计算当前玩家名下可抵押与可赎回地块
+  const mortgageableTileIds = operatingPlayer.properties.filter((id) => {
+    const t = snapshot.tiles[id];
+    return t && engine.canMortgageProperty(operatingPlayer.id, id).success;
+  });
+
+  const unmortgageableTileIds = operatingPlayer.properties.filter((id) => {
+    const t = snapshot.tiles[id];
+    const def = getTile(id);
+    if (!t || !t.isMortgaged || !def.mortgageValue) return false;
+    return !debt && engine.canUnmortgageProperty(operatingPlayer.id, id).success;
+  });
+
+  const canMortgage = canOperate && mortgageableTileIds.length > 0;
+  const canUnmortgage = canOperate && unmortgageableTileIds.length > 0;
+
+  useEffect(() => {
+    if (interactionMode === 'MORTGAGE' && mortgageableTileIds.length === 0) {
+      setInteractionMode(null);
+    }
+    if (interactionMode === 'UNMORTGAGE' && unmortgageableTileIds.length === 0) {
+      setInteractionMode(null);
+    }
+  }, [interactionMode, mortgageableTileIds.length, unmortgageableTileIds.length]);
+
+  const handleTileClick = (tileId: number) => {
+    if (interactionMode && (!canOperate || isTokenMoving || isDiceRolling)) return;
+    if (interactionMode === 'MORTGAGE') {
+      if (mortgageableTileIds.includes(tileId)) {
+        if (debt) { handleMortgage(tileId); return; }
+        // 需求 6：点击后弹出抵押价格，可以确认或取消
+        setConfirmMortgage({ tileId, mode: 'MORTGAGE' });
+        return;
+      } else {
+        setInteractionMode(null);
+      }
+    } else if (interactionMode === 'UNMORTGAGE') {
+      if (unmortgageableTileIds.includes(tileId)) {
+        // 需求 6：点击后弹出赎回价格，可以确认或取消
+        setConfirmMortgage({ tileId, mode: 'UNMORTGAGE' });
+        return;
+      } else {
+        setInteractionMode(null);
+      }
+    }
+
+    // Debt clicks select mortgage targets on the board without opening dialogs.
+    if (debt) return;
+
+    // 最新需求：所得税、机会、命运，不需要点击弹窗
+    const def = getTile(tileId);
+    if (def.type === 'TAX' || def.type === 'CHANCE' || def.type === 'CHEST') {
+      return;
+    }
+
+    // 默认打开属性详情或功能格弹窗 (需求 9)
+    setSelectedTileId(tileId);
+  };
+
+  const teamMode = engine.config.gameMode === 'TEAM_2V2';
+  const leftPlayers = snapshot.players.filter((p, index) => teamMode ? p.teamId === 'A' : index % 2 === 0);
+  const rightPlayers = snapshot.players.filter((p, index) => teamMode ? p.teamId === 'B' : index % 2 === 1);
+  const renderPlayerCard = (p: PlayerState) => (
+    <PlayerCard
+      key={p.id}
+      player={p}
+      isCurrentTurn={p.id === operatingPlayer.id}
+      pendingDebtAmount={debt?.debtorId === p.id ? debt.amount : 0}
+      tiles={snapshot.tiles}
+      engine={engine}
+      onSelectProperty={(id) => setSelectedTileId(id)}
+      onInitiateTrade={
+        engine.config.allowTrading && isHumanTurn && snapshot.turnPhase === 'ACTIONS_ALLOWED'
+          ? (targetId) => {
+              setTradeTargetPlayerId(targetId);
+              setViewingTradePlayerId(currentPlayer.id);
+              setShowTradeModal(true);
+            }
+          : undefined
+      }
+    />
+  );
 
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden bg-slate-950 font-sans">
@@ -415,78 +698,149 @@ export const App: React.FC = () => {
       />
 
       {/* 主对局舞台 */}
-      <main className="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
+      <main className="flex-1 min-h-0 flex overflow-hidden relative">
         {/* 左侧/居中：40 格棋盘与中央操作面板 */}
-        <section className="flex-1 flex items-center justify-center p-2 relative overflow-hidden min-h-0">
+        <section className="flex-1 flex items-center justify-center p-2 relative overflow-auto min-h-0">
           <BoardCanvas
+            key={events[0]?.timestamp}
             players={snapshot.players}
             tiles={snapshot.tiles}
             currentPlayerId={snapshot.currentPlayerId}
-            onTileClick={(id) => setSelectedTileId(id)}
+            onTileClick={handleTileClick}
             selectedTileId={selectedTileId}
             movingPlayerId={snapshot.currentPlayerId}
             targetPosition={currentPlayer.position}
             freeParkingPool={snapshot.freeParkingPool}
-          />
+            highlightTileIds={
+              interactionMode === 'MORTGAGE'
+                ? mortgageableTileIds
+                : interactionMode === 'UNMORTGAGE'
+                ? unmortgageableTileIds
+                : undefined
+            }
+            interactionMode={interactionMode}
+            onMovementComplete={handleMovementComplete}
+          >
+            <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
+              <div className="board-hub-grid">
+                <div data-testid="players-left" data-player-count={leftPlayers.length} className="player-list-panel relative pointer-events-auto">
+                  <div className="absolute bottom-full left-0 right-0 mb-4 text-center text-sm font-black text-white drop-shadow-md">
+                    {teamMode && 'A 队'}
+                    {teamMode && <div className="text-xs text-amber-200 mt-1">队伍资产 {formatCurrency(engine.calculateTeamAsset('A'))}</div>}
+                  </div>
+                  {leftPlayers.map(renderPlayerCard)}
+                </div>
+                <div data-testid="dice-center" className="relative pointer-events-auto flex flex-col items-center h-full min-h-0">
+                  <DiceView
+                    lastRoll={snapshot.lastRoll}
+                    currentPlayer={operatingPlayer}
+                    countdown={countdown ? { seconds: countdown.seconds } : null}
+                    debtControls={debt ? <DebtActions engine={engine} debt={debt} player={operatingPlayer}
+                      disabled={!canOperate || isTokenMoving}
+                      onMortgage={handleMortgage} onSellHouse={handleSellHouse} onResolve={handleResolveDebt} /> : undefined}
+                    turnPhase={snapshot.turnPhase}
+                    mustRollAgain={snapshot.mustRollAgain}
+                    consecutiveDoubles={snapshot.consecutiveDoubles}
+                    onRollDice={handleRollDice}
+                    onPayBail={handlePayBail}
+                    onUseJailCard={handleUseJailCard}
+                    onEndTurn={handleEndTurn}
+                    canMortgage={canMortgage}
+                    canUnmortgage={canUnmortgage}
+                    interactionMode={interactionMode}
+                    onToggleMortgageMode={() =>
+                      setInteractionMode((prev) => (prev === 'MORTGAGE' ? null : 'MORTGAGE'))
+                    }
+                    onToggleUnmortgageMode={() =>
+                      setInteractionMode((prev) => (prev === 'UNMORTGAGE' ? null : 'UNMORTGAGE'))
+                    }
+                    onOpenTrade={() => {
+                      setTradeTargetPlayerId(undefined);
+                      setShowTradeModal(true);
+                    }}
+                    allowTrading={engine.config.allowTrading}
+                    rolling={isDiceRolling}
+                    disabled={!canOperate || isTokenMoving || isDiceRolling}
+                  />
+                </div>
+                <div data-testid="players-right" data-player-count={rightPlayers.length} className="player-list-panel relative pointer-events-auto">
+                  <div className="absolute bottom-full left-0 right-0 mb-4 text-center text-sm font-black text-white drop-shadow-md">
+                    {teamMode && 'B 队'}
+                    {teamMode && <div className="text-xs text-amber-200 mt-1">队伍资产 {formatCurrency(engine.calculateTeamAsset('B'))}</div>}
+                  </div>
+                  {rightPlayers.map(renderPlayerCard)}
+                </div>
+              </div>
+            </div>
+
+            {/* 需求 1：行动日志：标题原高度，2 秒淡出 */}
+            {actionPopup && (
+              <div
+                key={actionPopup.key}
+                data-testid="action-popup" aria-live="polite"
+                className="action-popup-position absolute inset-x-0 flex items-center justify-center pointer-events-none z-50 px-4"
+              >
+                <div className="bg-slate-900/95 border-2 border-amber-400 text-amber-200 font-black text-lg md:text-xl px-7 py-3.5 rounded-3xl shadow-2xl shadow-amber-950/70 backdrop-blur-md flex items-center justify-center gap-3 max-w-[85%] text-center action-popup-animation">
+                  <span className="text-2xl shrink-0">{actionPopup.icon}</span>
+                  <span className="leading-snug text-center">{actionPopup.text}</span>
+                </div>
+              </div>
+            )}
+
+            {/* 操作提示与警告 Toast (居中显示在棋盘顶部) */}
+            {toast && (
+              <div className="absolute top-4 inset-x-0 flex justify-center z-50 pointer-events-none px-4">
+                <div
+                  className={`px-4 py-2 rounded-xl shadow-2xl border text-xs font-bold flex items-center gap-2 backdrop-blur-md animate-in ${
+                    toast.type === 'error'
+                      ? 'bg-rose-950/95 text-rose-200 border-rose-600/80 shadow-rose-950/50'
+                      : toast.type === 'success'
+                      ? 'bg-emerald-950/95 text-emerald-200 border-emerald-600/80 shadow-emerald-950/50'
+                      : 'bg-slate-900/95 text-slate-200 border-slate-700 shadow-slate-950/50'
+                  }`}
+                >
+                  <span className="text-sm">
+                    {toast.type === 'error' ? '⚠️' : toast.type === 'success' ? '✅' : 'ℹ️'}
+                  </span>
+                  <span>{toast.message}</span>
+                </div>
+              </div>
+            )}
+          </BoardCanvas>
         </section>
 
-        {/* 右侧边栏：玩家资产概览与骰子操作卡 */}
-        <aside className="w-full lg:w-80 xl:w-96 bg-slate-950/80 backdrop-blur-md border-t lg:border-t-0 lg:border-l border-slate-800 p-3 flex flex-col gap-3 overflow-y-auto z-10 max-h-[40vh] lg:max-h-full">
-          {/* 行动控制与骰子面板 */}
-          <DiceView
-            lastRoll={snapshot.lastRoll}
-            currentPlayer={currentPlayer}
-            turnPhase={snapshot.turnPhase}
-            mustRollAgain={snapshot.mustRollAgain}
-            consecutiveDoubles={snapshot.consecutiveDoubles}
-            onRollDice={handleRollDice}
-            onPayBail={handlePayBail}
-            onUseJailCard={handleUseJailCard}
-            onEndTurn={handleEndTurn}
-            onOpenTrade={() => {
-              setTradeTargetPlayerId(undefined);
-              setShowTradeModal(true);
-            }}
-            allowTrading={engine.config.allowTrading}
-            disabled={!isHumanTurn}
-          />
 
-          {/* 所有玩家卡片列表 */}
-          <div className="flex-1 flex flex-col gap-2">
-            <div className="text-[11px] font-bold text-slate-400 px-1 flex items-center justify-between">
-              <span>对局玩家列表 ({snapshot.players.length})</span>
-              <span className="text-[10px] text-slate-500">点击地契可管理加盖/抵押</span>
-            </div>
-            {snapshot.players.map((p) => (
-              <PlayerCard
-                key={p.id}
-                player={p}
-                isCurrentTurn={p.id === snapshot.currentPlayerId}
-                tiles={snapshot.tiles}
-                engine={engine}
-                onSelectProperty={(id) => setSelectedTileId(id)}
-                onInitiateTrade={
-                  engine.config.allowTrading && isHumanTurn && snapshot.turnPhase === 'ACTIONS_ALLOWED'
-                    ? (targetId) => {
-                        setTradeTargetPlayerId(targetId);
-                        setViewingTradePlayerId(currentPlayer.id);
-                        setShowTradeModal(true);
-                      }
-                    : undefined
-                }
-              />
-            ))}
-          </div>
-        </aside>
       </main>
 
-      {/* 弹窗：购买地产决定 */}
-      {snapshot.turnPhase === 'AWAITING_BUY_DECISION' && isHumanTurn && (
+      {/* 弹窗：购买地产决定 (需求 2：移动动画完成后方可展示) */}
+      {snapshot.turnPhase === 'AWAITING_BUY_DECISION' && isHumanTurn && !isTokenMoving && (
         <BuyDecisionModal
           tileId={currentPlayer.position}
           player={currentPlayer}
           onBuy={handleBuyProperty}
           onPass={handlePassProperty}
+          isAuctionEnabled={engine.config.mandatoryAuction}
+        />
+      )}
+
+      {/* 弹窗：抵押 / 赎回确认弹窗 (需求 6：点击后弹出抵押价格，可以确认或取消) */}
+      {confirmMortgage && !debt && (
+        <MortgageConfirmModal
+          tileId={confirmMortgage.tileId}
+          mode={confirmMortgage.mode}
+          tileRuntime={snapshot.tiles[confirmMortgage.tileId]}
+          playerCash={currentPlayer.cash}
+          onConfirm={() => {
+            const targetId = confirmMortgage.tileId;
+            const targetMode = confirmMortgage.mode;
+            setConfirmMortgage(null);
+            if (targetMode === 'MORTGAGE') {
+              handleMortgage(targetId);
+            } else {
+              handleUnmortgage(targetId);
+            }
+          }}
+          onCancel={() => setConfirmMortgage(null)}
         />
       )}
 
@@ -497,32 +851,12 @@ export const App: React.FC = () => {
           players={snapshot.players}
           onBid={handleAuctionBid}
           onPass={handleAuctionPass}
-          disabled={snapshot.auction.currentBidderId !== currentPlayer.id || currentPlayer.isAI}
-        />
-      )}
-
-      {/* 弹窗：债务清算与破产清算 */}
-      {snapshot.turnPhase === 'BANKRUPTCY_CLEARING' && snapshot.pendingDebt && (
-        <DebtModal
-          debt={snapshot.pendingDebt}
-          debtor={snapshot.players.find((p) => p.id === snapshot.pendingDebt!.debtorId) || currentPlayer}
-          creditor={
-            snapshot.pendingDebt.creditorId !== 'BANK'
-              ? snapshot.players.find((p) => p.id === snapshot.pendingDebt!.creditorId) || null
-              : null
-          }
-          tiles={snapshot.tiles}
-          engine={engine}
-          onResolveDebt={handleResolveDebt}
-          onBankrupt={handleBankrupt}
-          onSellHouse={handleSellHouse}
-          onMortgage={handleMortgage}
-          disabled={snapshot.pendingDebt.debtorId !== currentPlayer.id || currentPlayer.isAI}
+          disabled={snapshot.players.find((p) => p.id === snapshot.auction?.currentBidderId)?.isAI ?? true}
         />
       )}
 
       {/* 弹窗：地契详情与加盖/变卖/抵押面板 */}
-      {selectedTileId !== null && (
+      {selectedTileId !== null && !debt && (
         <PropertyModal
           tileId={selectedTileId}
           tiles={snapshot.tiles}
@@ -538,7 +872,7 @@ export const App: React.FC = () => {
       )}
 
       {/* 抽屉：历史动态与日志 */}
-      {showLogs && <EventLog events={events} onClose={() => setShowLogs(false)} />}
+      {showLogs && <EventLog events={events} players={snapshot.players} onClose={() => setShowLogs(false)} />}
 
       {/* 弹窗：自由商业交易中心 */}
       {showTradeModal && (
@@ -643,25 +977,6 @@ export const App: React.FC = () => {
           engine={engine}
           onRestart={() => setShowSetup(true)}
         />
-      )}
-      {/* 操作提示与警告 Toast */}
-      {toast && (
-        <div className="fixed top-12 left-1/2 -translate-x-1/2 z-50 animate-in pointer-events-none">
-          <div
-            className={`px-4 py-2 rounded-xl shadow-2xl border text-xs font-bold flex items-center gap-2 backdrop-blur-md ${
-              toast.type === 'error'
-                ? 'bg-rose-950/95 text-rose-200 border-rose-600/80 shadow-rose-950/50'
-                : toast.type === 'success'
-                ? 'bg-emerald-950/95 text-emerald-200 border-emerald-600/80 shadow-emerald-950/50'
-                : 'bg-slate-900/95 text-slate-200 border-slate-700 shadow-slate-950/50'
-            }`}
-          >
-            <span className="text-sm">
-              {toast.type === 'error' ? '⚠️' : toast.type === 'success' ? '✅' : 'ℹ️'}
-            </span>
-            <span>{toast.message}</span>
-          </div>
-        </div>
       )}
     </div>
   );

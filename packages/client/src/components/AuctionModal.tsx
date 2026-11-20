@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { AuctionState, PlayerState, getTile } from '@monopoly/core';
-import { COLOR_GROUP_PALETTE, formatFullCurrency } from '../utils/boardLayout.js';
+import { COLOR_GROUP_PALETTE, formatFullCurrency, toDisplayMoney, fromDisplayMoney } from '../utils/boardLayout.js';
 
 interface AuctionModalProps {
   auction: AuctionState;
@@ -129,21 +129,21 @@ export const AuctionModal: React.FC<AuctionModalProps> = ({
                   disabled={disabled}
                   className="py-1.5 text-xs bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-200 font-semibold"
                 >
-                  +10万
+                  +$10
                 </button>
                 <button
                   onClick={() => handleQuickAdd(500_000)}
                   disabled={disabled}
                   className="py-1.5 text-xs bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-200 font-semibold"
                 >
-                  +50万
+                  +$50
                 </button>
                 <button
                   onClick={() => handleQuickAdd(1_000_000)}
                   disabled={disabled}
                   className="py-1.5 text-xs bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-200 font-semibold"
                 >
-                  +100万
+                  +$100
                 </button>
               </div>
 
@@ -151,10 +151,10 @@ export const AuctionModal: React.FC<AuctionModalProps> = ({
               <div className="flex gap-2">
                 <input
                   type="number"
-                  value={customBid}
-                  min={minNextBid}
-                  step={auction.minIncrement}
-                  onChange={(e) => setCustomBid(Number(e.target.value))}
+                  value={toDisplayMoney(customBid)}
+                  min={toDisplayMoney(minNextBid)}
+                  step={toDisplayMoney(auction.minIncrement)}
+                  onChange={(e) => setCustomBid(fromDisplayMoney(Number(e.target.value)))}
                   className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm font-bold text-amber-400 focus:outline-none focus:border-amber-500"
                 />
                 <button

@@ -6,10 +6,10 @@
 export type TileType =
   | 'GO'             // 起点
   | 'PROPERTY'       // 世界城市地产
-  | 'AIRPORT'        // 跨洲航班/机场交通枢纽
-  | 'UTILITY'        // 公共事业（海水淡化厂 / 太阳能发电厂）
+  | 'AIRPORT'        // 铁路交通/火车站交通枢纽
+  | 'UTILITY'        // 公共事业（自来水公司 / 电力公司）
   | 'CHANCE'         // 机会
-  | 'CHEST'          // 命运行李箱
+  | 'CHEST'          // 命运
   | 'TAX'            // 税收格（所得税 / 奢侈税）
   | 'JAIL'           // 探监 / 监狱
   | 'FREE_PARKING'   // 免费停车场
@@ -24,6 +24,9 @@ export type ColorGroup =
   | 'YELLOW'         // 黄色（3格）：罗马、里约热内卢、夏威夷
   | 'GREEN'          // 绿色（3格）：温哥华、香港、马德里
   | 'DARK_BLUE';     // 深蓝（2格）：蒙特利尔、新加坡
+
+export type TeamId = 'A' | 'B';
+export type GameMode = 'FREE_FOR_ALL' | 'TEAM_2V2';
 
 /**
  * 棋盘地块元数据（静态不可变定义）
@@ -59,6 +62,7 @@ export interface PlayerState {
   readonly id: string;
   readonly name: string;
   readonly isAI: boolean;
+  readonly teamId?: TeamId;          // 2v2 队伍，个人模式不设置
   cash: number;                     // 现金余额
   position: number;                 // 当前所处棋盘格子索引 (0 ~ 39)
   inJail: boolean;                  // 是否正在监狱服刑
@@ -75,7 +79,8 @@ export interface PlayerState {
  * 游戏开局配置参数
  */
 export interface GameConfig {
-  playerCount: number;              // 2 ~ 6 人
+  playerCount: number;              // 2 ~ 4 人
+  gameMode: GameMode;               // 个人对战或四人 2v2
   turnTimeoutSeconds: number;       // 回合思考限时：15s / 30s / 60s / 0(无限)
   startingCash: number;             // 初始资金：默认 15,000,000（或经典 1500）
   salaryAmount: number;             // 经过起点薪资（默认 2,000,000 或 200）
@@ -128,7 +133,7 @@ export type CardDeckType = 'CHANCE' | 'COMMUNITY_CHEST';
 
 export type CardActionType =
   | 'ADVANCE_TO'                    // 移动到指定格子（顺时针，经过起点领薪）
-  | 'ADVANCE_NEAREST_AIRPORT'       // 前往最近的机场交通枢纽
+  | 'ADVANCE_NEAREST_AIRPORT'       // 前往最近的火车站交通枢纽
   | 'ADVANCE_NEAREST_UTILITY'       // 前往最近的公共设施
   | 'COLLECT_MONEY'                 // 从银行领取资金
   | 'PAY_MONEY'                     // 向银行或公共奖金池支付资金

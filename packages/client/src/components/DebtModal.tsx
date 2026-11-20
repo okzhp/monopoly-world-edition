@@ -30,7 +30,7 @@ export const DebtModal: React.FC<DebtModalProps> = ({
   const shortfall = Math.max(0, debt.amount - debtor.cash);
   const canResolve = debtor.cash >= debt.amount;
   const liquidationValue = engine.calculateLiquidationValue(debtor);
-  const isTrulyInsolvent = debtor.cash + liquidationValue < debt.amount;
+  const isTrulyInsolvent = liquidationValue < debt.amount;
 
   return (
     <div className="fixed inset-0 bg-slate-950/85 backdrop-blur-md z-50 flex items-center justify-center p-4 animate-in fade-in duration-200">
@@ -138,7 +138,7 @@ export const DebtModal: React.FC<DebtModalProps> = ({
                           title={sellCheck.success ? '折价 50% 变卖 1 栋房屋回收资金' : sellCheck.message}
                           className="px-2 py-1 text-[11px] font-semibold rounded bg-amber-600 hover:bg-amber-500 disabled:opacity-30 disabled:cursor-not-allowed text-slate-950 transition"
                         >
-                          卖房 (+¥{((def.houseCost || 0) * 0.5) / 10_000}万)
+                          卖房 (+{formatFullCurrency(((def.houseCost || 0) * 0.5))})
                         </button>
                       )}
 
@@ -150,7 +150,7 @@ export const DebtModal: React.FC<DebtModalProps> = ({
                           title={mortCheck.success ? '抵押地产折现 50%' : mortCheck.message}
                           className="px-2 py-1 text-[11px] font-semibold rounded bg-rose-600 hover:bg-rose-500 disabled:opacity-30 disabled:cursor-not-allowed text-white transition"
                         >
-                          抵押 (+¥{(def.mortgageValue || 0) / 10_000}万)
+                          抵押 (+{formatFullCurrency((def.mortgageValue || 0))})
                         </button>
                       )}
 

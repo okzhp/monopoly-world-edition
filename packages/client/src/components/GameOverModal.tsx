@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { PlayerState, MonopolyEngine, getTile, getColorGroupTiles } from '@monopoly/core';
-import { COLOR_GROUP_PALETTE, formatCurrency, formatFullCurrency } from '../utils/boardLayout.js';
+import { COLOR_GROUP_PALETTE, formatCurrency, formatFullCurrency, getPlayerShortBadge } from '../utils/boardLayout.js';
 import { soundFx } from '../utils/audio.js';
 
 interface GameOverModalProps {
@@ -122,13 +122,20 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             恭喜本局最终傲视群雄的商业领袖！
           </div>
 
-          {winner && (
+          {snapshot.winnerTeamId && (
+            <div className="mt-3 rounded-2xl border border-amber-500/70 bg-slate-800/90 px-5 py-3">
+              <div className="text-xl font-black text-amber-300">{snapshot.winnerTeamId} 队获胜</div>
+              <div className="mt-1 text-sm">{players.filter((p) => p.teamId === snapshot.winnerTeamId).map((p) => p.name).join(' · ')}</div>
+              <div className="mt-1 text-xs text-amber-400">队伍总资产：{formatFullCurrency(engine.calculateTeamAsset(snapshot.winnerTeamId))}</div>
+            </div>
+          )}
+          {winner && !snapshot.winnerTeamId && (
             <div className="mt-3 flex items-center gap-3 bg-slate-800/90 border border-amber-500/70 py-2 px-5 rounded-2xl shadow-xl">
               <span
                 className="w-9 h-9 rounded-full flex items-center justify-center text-white text-base font-black shadow-md shrink-0"
                 style={{ backgroundColor: winner.color }}
               >
-                {winner.name.slice(0, 1)}
+                P{getPlayerShortBadge(winner)}
               </span>
               <div className="text-left">
                 <div className="font-extrabold text-base text-slate-100">{winner.name}</div>
@@ -183,7 +190,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           {activeTab === 'CHART' && (
             <div className="space-y-3">
               <div className="flex items-center justify-between text-slate-400 text-[11px] px-1">
-                <span>资产演化轨迹 (单位：万元)</span>
+                <span>资产演化轨迹 (单位：$)</span>
                 <div className="flex items-center gap-3">
                   {players.map((p) => (
                     <div key={p.id} className="flex items-center gap-1.5">
@@ -358,7 +365,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                     {/* 汇总徽章 */}
                     <div className="flex items-center gap-3 pt-1 text-[11px] text-slate-400 border-t border-slate-700/40">
                       <span>城市: <strong className="text-slate-200">{cities.length}</strong></span>
-                      <span>跨洲机场: <strong className="text-sky-300">{airports.length}</strong></span>
+                      <span>火车站: <strong className="text-sky-300">{airports.length}</strong></span>
                       <span>公共设施: <strong className="text-yellow-300">{utilities.length}</strong></span>
                       <span>房屋: <strong className="text-emerald-300">{totalHouses}</strong> 栋</span>
                       <span>地标大厦: <strong className="text-amber-300">{totalHotels}</strong> 座</span>

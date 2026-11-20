@@ -41,18 +41,69 @@
   animation: pulse-glow 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 
-/* Modal fade and scale entrance animation */
+/* Modal fade and scale entrance animation (不污染 transform 属性) */
 @keyframes modalEnter {
   from {
     opacity: 0;
-    transform: scale(0.96) translateY(6px);
+    scale: 0.96;
   }
   to {
     opacity: 1;
-    transform: scale(1) translateY(0);
+    scale: 1;
   }
 }
 
 .animate-in {
   animation: modalEnter 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+:root {
+  --board-hub-height: calc(460px * 2 / 3);
+  --board-hub-offset: calc(var(--board-hub-height) / 4);
+}
+.board-hub-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 280px);
+  align-items: stretch;
+  gap: 24px;
+  width: 888px;
+  height: var(--board-hub-height);
+  transform: translateY(var(--board-hub-offset));
+}
+.player-list-panel {
+  display: grid;
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 12px;
+  height: 100%;
+  min-height: 0;
+}
+.dice-panel > * {
+  flex-shrink: 0;
+}
+.dice-panel {
+  justify-content: space-between;
+}
+.player-list-panel[data-player-count="1"] .player-asset-grid {
+  grid-template-columns: 1fr;
+}
+
+/* Keep the notice at the old heading height, sharing the hub's downward shift. */
+.action-popup-position { top: calc(50% - 260px + var(--board-hub-offset)); transform: translateY(-50%); }
+@keyframes actionPopup {
+  0% { opacity: 0; scale: .96; }
+  10%, 78% { opacity: 1; scale: 1; }
+  100% { opacity: 0; scale: .98; }
+}
+.action-popup-animation { animation: actionPopup 2s ease both; }
+@keyframes diceTumble {
+  0% { transform: translateY(0) rotate(-18deg) rotateY(0); }
+  25% { transform: translateY(-9px) rotate(14deg) rotateY(90deg); }
+  50% { transform: translateY(2px) rotate(35deg) rotateY(180deg); }
+  75% { transform: translateY(-7px) rotate(-12deg) rotateY(270deg); }
+  100% { transform: translateY(0) rotate(-18deg) rotateY(360deg); }
+}
+.dice-tumble { animation: diceTumble .36s linear infinite; }
+.dice-tumble-alternate { animation-direction: reverse; animation-delay: -.12s; }
+.dice-settled { transform: rotate(0); transition: transform .16s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .dice-tumble { animation: none; }
 }

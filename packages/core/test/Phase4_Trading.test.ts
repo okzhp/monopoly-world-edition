@@ -20,7 +20,8 @@ const TEST_PLAYERS: TestPlayer[] = [
 ];
 
 function setupEngine(configOverrides: Partial<GameConfig> = {}): MonopolyEngine {
-  const engine = new MonopolyEngine(TEST_PLAYERS, configOverrides);
+  // 交易测试默认开启自由交易（需求 12 后全局默认关闭，显式 false 仍可覆盖）
+  const engine = new MonopolyEngine(TEST_PLAYERS, { allowTrading: true, ...configOverrides });
   engine.start();
   return engine;
 }
@@ -34,7 +35,7 @@ console.log('🧪 Starting Monopoly Phase 4 Trading & Room Rules Unit Tests...\n
 
 // 1. 交易基础前置条件拦截
 {
-  const engine = setupEngine();
+  const engine = setupEngine({ allowTrading: true });
   const resSelf = engine.canTrade('p1', 'p1');
   assert.strictEqual(resSelf.success, false, '不能与自己交易');
 
@@ -63,7 +64,7 @@ console.log('🧪 Starting Monopoly Phase 4 Trading & Room Rules Unit Tests...\n
 
 // 3. 现金与地契合法性校验
 {
-  const engine = setupEngine({ startingCash: 15_000_000 });
+  const engine = setupEngine({ startingCash: 15_000_000, allowTrading: true });
   advanceToActionsAllowed(engine);
 
   // 空交易校验
@@ -102,7 +103,7 @@ console.log('🧪 Starting Monopoly Phase 4 Trading & Room Rules Unit Tests...\n
 
 // 4. 色组内有建筑时禁止交易地契 (Even Building / 拆房规则)
 {
-  const engine = setupEngine();
+  const engine = setupEngine({ allowTrading: true });
   const p1 = engine.getPlayer('p1')!;
   // 给 p1 分配棕色组两块地: 1 (格但斯克) 和 3 (开罗)
   p1.properties.push(1, 3);
@@ -196,7 +197,7 @@ console.log('🧪 Starting Monopoly Phase 4 Trading & Room Rules Unit Tests...\n
 
 // 6. 交易拒绝与发起方主动撤回
 {
-  const engine = setupEngine();
+  const engine = setupEngine({ allowTrading: true });
   const p1 = engine.getPlayer('p1')!;
   const p2 = engine.getPlayer('p2')!;
   p1.properties.push(1);

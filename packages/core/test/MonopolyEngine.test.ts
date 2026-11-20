@@ -394,11 +394,11 @@ runTest('税收汇入免费停车场奖池并由停泊者独享', () => {
   engine.start();
   const p1 = engine.getPlayer('p1')!;
 
-  // p1 踩中所得税 (4), 缴纳 2,000,000
+  // p1 踩中所得税 (4)，缴纳 1,000,000（需求 3：所得税改为 100 万）
   engine.diceRoller.enqueueRoll(2, 2); // 移动到 4
   engine.rollDice();
   assert.strictEqual(p1.position, 4);
-  assert.strictEqual(engine.getFreeParkingPool(), 2_000_000);
+  assert.strictEqual(engine.getFreeParkingPool(), 1_000_000);
 
   // 结束回合轮到 p2
   if (engine.getTurnPhase() === 'ACTIONS_ALLOWED') engine.endTurn();
@@ -418,7 +418,7 @@ runTest('税收汇入免费停车场奖池并由停泊者独享', () => {
 
   assert.strictEqual(p2.position, 20);
   assert.strictEqual(engine.getFreeParkingPool(), 0, '奖池应已被领空');
-  assert.strictEqual(p2.cash, p2CashBefore + 2_000_000, 'p2 应获得 200万 奖池累积金');
+  assert.strictEqual(p2.cash, p2CashBefore + 1_000_000, 'p2 应获得 100万 奖池累积金');
 });
 
 console.log('\n🎉 ALL Monopoly Core Rule Engine Unit Tests PASSED Successfully!\n');

@@ -3,6 +3,7 @@ export interface PlayerSetupConfig {
   name: string;
   isAI: boolean;
   color: string;
+  teamId?: 'A' | 'B';
 }
 
 export interface BoardTileRect {

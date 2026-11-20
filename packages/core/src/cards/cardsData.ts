@@ -52,8 +52,8 @@ export const CHANCE_CARDS: readonly CardDefinition[] = [
   {
     id: 'chance_advance_airport',
     deck: 'CHANCE',
-    title: '搭乘跨洲航班',
-    description: '前进至顺时针方向最近的机场枢纽。若经过起点，领取薪水。',
+    title: '搭乘火车',
+    description: '前进至顺时针方向最近的火车站。若经过起点，领取薪水。',
     action: 'ADVANCE_NEAREST_AIRPORT',
     collectSalaryIfPassGo: true,
   },

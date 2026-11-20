@@ -9,6 +9,16 @@ export interface BoardTileRect {
   centerY: number;
 }
 
+// Freeze the former minimum width at the existing 1050px board-height baseline.
+// Only the nine horizontal columns shrink; corners remain square.
+const FIXED_BOARD_HEIGHT = 1050;
+const FIXED_CORNER_SIZE = Math.round(FIXED_BOARD_HEIGHT * 0.138);
+export const FIXED_COLUMN_WIDTH = ((FIXED_BOARD_HEIGHT * 1.55 - 2 * FIXED_CORNER_SIZE) / 9) * 0.75;
+export const FIXED_BOARD_SIZE = Object.freeze({
+  width: FIXED_CORNER_SIZE * 2 + FIXED_COLUMN_WIDTH * 9,
+  height: FIXED_BOARD_HEIGHT,
+});
+
 export const COLOR_GROUP_PALETTE: Record<string, { bg: string; border: string; text: string }> = {
   BROWN: { bg: '#8B4513', border: '#a0522d', text: '#ffffff' },
   LIGHT_BLUE: { bg: '#38bdf8', border: '#0284c7', text: '#0f172a' },
@@ -23,130 +33,24 @@ export const COLOR_GROUP_PALETTE: Record<string, { bg: string; border: string; t
 /**
  * 计算 40 格棋盘所有地块在画布中的矩形区域与坐标
  */
-export function computeBoardLayout(boardSize: number): BoardTileRect[] {
-  const cornerRatio = 0.138; // 角格占总边长的比例
-  const cornerSize = Math.round(boardSize * cornerRatio);
-  const totalMiddle = boardSize - 2 * cornerSize;
-  const tileWidth = totalMiddle / 9;
-
+export function computeBoardLayout(boardWidth: number, boardHeight: number = boardWidth): BoardTileRect[] {
+  const corner = Math.round(boardHeight * 0.138);
+  const columnWidth = (boardWidth - 2 * corner) / 9;
+  const rowHeight = (boardHeight - 2 * corner) / 9;
   const rects: BoardTileRect[] = new Array(40);
-
-  // 1. 四个角格
-  // 0: 起点 GO (右下)
-  rects[0] = {
-    id: 0,
-    x: boardSize - cornerSize,
-    y: boardSize - cornerSize,
-    width: cornerSize,
-    height: cornerSize,
-    side: 'CORNER',
-    centerX: boardSize - cornerSize / 2,
-    centerY: boardSize - cornerSize / 2,
+  const add = (id: number, x: number, y: number, width: number, height: number, side: BoardTileRect['side']) => {
+    rects[id] = { id, x, y, width, height, side, centerX: x + width / 2, centerY: y + height / 2 };
   };
-
-  // 10: 探监 / 监狱 (左下)
-  rects[10] = {
-    id: 10,
-    x: 0,
-    y: boardSize - cornerSize,
-    width: cornerSize,
-    height: cornerSize,
-    side: 'CORNER',
-    centerX: cornerSize / 2,
-    centerY: boardSize - cornerSize / 2,
-  };
-
-  // 20: 免费停车场 (左上)
-  rects[20] = {
-    id: 20,
-    x: 0,
-    y: 0,
-    width: cornerSize,
-    height: cornerSize,
-    side: 'CORNER',
-    centerX: cornerSize / 2,
-    centerY: cornerSize / 2,
-  };
-
-  // 30: 前往监狱 (右上)
-  rects[30] = {
-    id: 30,
-    x: boardSize - cornerSize,
-    y: 0,
-    width: cornerSize,
-    height: cornerSize,
-    side: 'CORNER',
-    centerX: boardSize - cornerSize / 2,
-    centerY: cornerSize / 2,
-  };
-
-  // 2. 底边：1 ~ 9 (从右往左)
+  add(0, boardWidth - corner, boardHeight - corner, corner, corner, 'CORNER');
+  add(10, 0, boardHeight - corner, corner, corner, 'CORNER');
+  add(20, 0, 0, corner, corner, 'CORNER');
+  add(30, boardWidth - corner, 0, corner, corner, 'CORNER');
   for (let i = 1; i <= 9; i++) {
-    const x = boardSize - cornerSize - i * tileWidth;
-    const y = boardSize - cornerSize;
-    rects[i] = {
-      id: i,
-      x,
-      y,
-      width: tileWidth,
-      height: cornerSize,
-      side: 'BOTTOM',
-      centerX: x + tileWidth / 2,
-      centerY: y + cornerSize / 2,
-    };
+    add(i, boardWidth - corner - i * columnWidth, boardHeight - corner, columnWidth, corner, 'BOTTOM');
+    add(10 + i, 0, boardHeight - corner - i * rowHeight, corner, rowHeight, 'LEFT');
+    add(20 + i, corner + (i - 1) * columnWidth, 0, columnWidth, corner, 'TOP');
+    add(30 + i, boardWidth - corner, corner + (i - 1) * rowHeight, corner, rowHeight, 'RIGHT');
   }
-
-  // 3. 左边：11 ~ 19 (从下往上)
-  for (let i = 1; i <= 9; i++) {
-    const id = 10 + i;
-    const x = 0;
-    const y = boardSize - cornerSize - i * tileWidth;
-    rects[id] = {
-      id,
-      x,
-      y,
-      width: cornerSize,
-      height: tileWidth,
-      side: 'LEFT',
-      centerX: cornerSize / 2,
-      centerY: y + tileWidth / 2,
-    };
-  }
-
-  // 4. 顶边：21 ~ 29 (从左往右)
-  for (let i = 1; i <= 9; i++) {
-    const id = 20 + i;
-    const x = cornerSize + (i - 1) * tileWidth;
-    const y = 0;
-    rects[id] = {
-      id,
-      x,
-      y,
-      width: tileWidth,
-      height: cornerSize,
-      side: 'TOP',
-      centerX: x + tileWidth / 2,
-      centerY: cornerSize / 2,
-    };
-  }
-
-  // 5. 右边：31 ~ 39 (从上往下)
-  for (let i = 1; i <= 9; i++) {
-    const id = 30 + i;
-    const x = boardSize - cornerSize;
-    const y = cornerSize + (i - 1) * tileWidth;
-    rects[id] = {
-      id,
-      x,
-      y,
-      width: cornerSize,
-      height: tileWidth,
-      side: 'RIGHT',
-      centerX: boardSize - cornerSize / 2,
-      centerY: y + tileWidth / 2,
-    };
-  }
-
   return rects;
 }
 
@@ -178,20 +82,49 @@ export function getTokenOffset(index: number, total: number, radius: number = 14
 }
 
 /**
- * 格式化货币金额 (如 1500万 或 2,000,000)
+ * 格式化货币金额（需求 1 & 需求 3：$ 前缀，删掉万/w，数字之间无英文逗号，如 10,000,000 → $1000，15,000,000 → $1500）
  */
 export function formatCurrency(amount: number): string {
-  if (amount >= 100_000_000) {
-    const yi = (amount / 100_000_000).toFixed(1);
-    return `¥${yi}亿`;
-  }
-  if (amount >= 10_000) {
-    const wan = Math.floor(amount / 10_000);
-    return `¥${wan.toLocaleString()}万`;
-  }
-  return `¥${amount.toLocaleString()}`;
+  const wan = amount / 10_000;
+  const str = Number.isInteger(wan) ? String(wan) : String(Number(wan.toFixed(1)));
+  return `$${str}`;
+}
+
+/**
+ * 统一货币格式化（无英文逗号，使用 $ 符号）
+ */
+export function toDisplayMoney(amount: number): number {
+  return amount / 10_000;
+}
+
+export function fromDisplayMoney(amount: number): number {
+  return Number.isFinite(amount) ? Math.round(amount * 10_000) : 0;
 }
 
 export function formatFullCurrency(amount: number): string {
-  return `¥${amount.toLocaleString()}`;
+  return formatCurrency(amount);
+}
+
+/**
+ * 格式化行动日志与事件描述（去除千分位英文逗号，将万元级别数值格式化为 $X）
+ */
+export function formatActionLogMessage(desc: string): string {
+  if (!desc) return '';
+  // 1. 将 5 位及以上大额数字 (>=10000) 格式化为 $X
+  const normalized = desc.replace(/\d{1,3}(?:,\d{3})+/g, (value) => value.replace(/,/g, ''));
+  let res = normalized.replace(/\$?\b(\d{5,})\b/g, (_, numStr) => {
+    const val = parseInt(numStr, 10);
+    return formatCurrency(val);
+  });
+  // 2. 移除所有千分位逗号
+  res = res.replace(/(\d),(\d)/g, '$1$2');
+  return res;
+}
+
+/**
+ * 需求 4：获取玩家编号标识（绝不使用“玩”、“电”等字眼，统一提取数字编号例如 "1"、"2"）
+ */
+export function getPlayerShortBadge(player: { id: string; name: string }): string {
+  const match = player.id.match(/\d+/) || player.name.match(/\d+/);
+  return match ? match[0] : '1';
 }

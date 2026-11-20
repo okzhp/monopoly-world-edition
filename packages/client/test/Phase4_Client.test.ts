@@ -9,7 +9,7 @@ console.log('🧪 Starting Phase 4 Client Trading & Settings Tests...\n');
   const engine = new MonopolyEngine([
     { id: 'p1', name: '玩家 1', isAI: false },
     { id: 'a2', name: '电脑 2', isAI: true },
-  ], { startingCash: 10_000_000 });
+  ], { startingCash: 10_000_000, allowTrading: true });
   engine.start();
 
   const p1 = engine.getPlayer('p1')!;
@@ -54,7 +54,7 @@ console.log('🧪 Starting Phase 4 Client Trading & Settings Tests...\n');
   const engine = new MonopolyEngine([
     { id: 'p1', name: '玩家 1', isAI: false },
     { id: 'a2', name: '电脑 2', isAI: true },
-  ], { startingCash: 10_000_000 });
+  ], { startingCash: 10_000_000, allowTrading: true });
   engine.start();
 
   const p1 = engine.getPlayer('p1')!;
@@ -90,7 +90,7 @@ console.log('🧪 Starting Phase 4 Client Trading & Settings Tests...\n');
   const engine = new MonopolyEngine([
     { id: 'p1', name: '玩家 1', isAI: false },
     { id: 'a2', name: '电脑 2', isAI: true },
-  ], { startingCash: 10_000_000 });
+  ], { startingCash: 10_000_000, allowTrading: true });
   engine.start();
 
   const p1 = engine.getPlayer('p1')!;

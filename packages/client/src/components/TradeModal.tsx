@@ -7,7 +7,7 @@ import {
   getTile,
   getColorGroupTiles,
 } from '@monopoly/core';
-import { COLOR_GROUP_PALETTE, formatCurrency, formatFullCurrency } from '../utils/boardLayout.js';
+import { COLOR_GROUP_PALETTE, formatCurrency, formatFullCurrency, toDisplayMoney, fromDisplayMoney } from '../utils/boardLayout.js';
 
 interface TradeModalProps {
   currentPlayer: PlayerState;
@@ -493,14 +493,14 @@ export const TradeModal: React.FC<TradeModalProps> = ({
 
             {/* 现金出资 */}
             <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-slate-300 block">出资金额 (¥)：</label>
+              <label className="text-[11px] font-bold text-slate-300 block">出资金额 ($)：</label>
               <input
                 type="number"
                 min={0}
-                max={viewer.cash}
-                step={100_000}
-                value={offeredCash}
-                onChange={(e) => setOfferedCash(Math.max(0, Math.floor(Number(e.target.value) || 0)))}
+                max={toDisplayMoney(viewer.cash)}
+                step={1}
+                value={toDisplayMoney(offeredCash)}
+                onChange={(e) => setOfferedCash(Math.max(0, fromDisplayMoney(Number(e.target.value))))}
                 className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-sm font-black text-amber-300 focus:outline-none focus:border-amber-400"
               />
               <div className="flex gap-1.5 pt-0.5">
@@ -589,14 +589,14 @@ export const TradeModal: React.FC<TradeModalProps> = ({
 
             {/* 索要现金 */}
             <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-slate-300 block">索要金额 (¥)：</label>
+              <label className="text-[11px] font-bold text-slate-300 block">索要金额 ($)：</label>
               <input
                 type="number"
                 min={0}
-                max={selectedOpponent?.cash || 0}
-                step={100_000}
-                value={requestedCash}
-                onChange={(e) => setRequestedCash(Math.max(0, Math.floor(Number(e.target.value) || 0)))}
+                max={toDisplayMoney(selectedOpponent?.cash || 0)}
+                step={1}
+                value={toDisplayMoney(requestedCash)}
+                onChange={(e) => setRequestedCash(Math.max(0, fromDisplayMoney(Number(e.target.value))))}
                 className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-sm font-black text-sky-300 focus:outline-none focus:border-sky-400"
               />
               <div className="flex gap-1.5 pt-0.5">

@@ -2,7 +2,7 @@ import { TileDefinition } from '../types/index.js';
 
 /**
  * 《大富翁·世界之旅》40 格棋盘所有地块元数据定义
- * 包含 22 处世界知名城市（8 种颜色组）、4 处跨洲航班交通枢纽、2 处公用设施、税收格与特殊功能格
+ * 包含 22 处世界知名城市（8 种颜色组）、4 处铁路交通交通枢纽、2 处公用设施、税收格与特殊功能格
  */
 export const BOARD_TILES: readonly TileDefinition[] = [
   // 0: 起点 (GO)
@@ -25,13 +25,13 @@ export const BOARD_TILES: readonly TileDefinition[] = [
     houseCost: 500_000,
     mortgageValue: 300_000,
   },
-  // 2: 命运行李箱 (Community Chest)
+  // 2: 命运 (Community Chest)
   {
     id: 2,
     name: '命运',
     nameEn: 'Community Chest',
     type: 'CHEST',
-    description: '抽取一张命运行李箱卡片，执行卡面指令。',
+    description: '抽取一张命运卡片，执行卡面指令。',
   },
   // 3: 棕色 2 (格但斯克)
   {
@@ -52,17 +52,17 @@ export const BOARD_TILES: readonly TileDefinition[] = [
     nameEn: 'Income Tax',
     type: 'TAX',
     taxAmount: 1_000_000,
-    description: '缴纳所得税 1,000,000。',
+    description: '缴纳所得税 $100。',
   },
-  // 5: 跨洲航班 1 (北京首都国际机场)
+  // 5: 铁路交通 1 (纽约火车站)
   {
     id: 5,
-    name: '北京首都国际机场',
-    nameEn: 'Beijing Capital Airport',
+    name: '纽约火车站',
+    nameEn: 'New York Railway Station',
     type: 'AIRPORT',
     price: 2_000_000,
     mortgageValue: 1_000_000,
-    description: '拥有 1/2/3/4 座机场时，租金分别为 25万 / 50万 / 100万 / 200万。',
+    description: '拥有 1/2/3/4 座火车站时，租金分别为 $25 / $50 / $100 / $200。',
   },
   // 6: 浅蓝 1 (利马)
   {
@@ -128,15 +128,15 @@ export const BOARD_TILES: readonly TileDefinition[] = [
     houseCost: 1_000_000,
     mortgageValue: 700_000,
   },
-  // 12: 公用设施 1 (太阳能发电厂)
+  // 12: 公用设施 1 (电力公司)
   {
     id: 12,
-    name: '太阳能发电厂',
-    nameEn: 'Solar Energy Plant',
+    name: '电力公司',
+    nameEn: 'Electric Company',
     type: 'UTILITY',
     price: 1_500_000,
     mortgageValue: 750_000,
-    description: '拥有 1 处：租金为掷骰点数之和 × 40,000；拥有 2 处：掷骰点数之和 × 100,000。',
+    description: '拥有 1 处：租金为掷骰点数之和 × $4；拥有 2 处：掷骰点数之和 × $10。',
   },
   // 13: 粉红 2 (开普敦)
   {
@@ -162,15 +162,15 @@ export const BOARD_TILES: readonly TileDefinition[] = [
     houseCost: 1_000_000,
     mortgageValue: 800_000,
   },
-  // 15: 跨洲航班 2 (伦敦希思罗机场)
+  // 15: 铁路交通 2 (巴黎火车站)
   {
     id: 15,
-    name: '伦敦希思罗机场',
-    nameEn: 'London Heathrow Airport',
+    name: '巴黎火车站',
+    nameEn: 'Paris Railway Station',
     type: 'AIRPORT',
     price: 2_000_000,
     mortgageValue: 1_000_000,
-    description: '拥有 1/2/3/4 座机场时，租金分别为 25万 / 50万 / 100万 / 200万。',
+    description: '拥有 1/2/3/4 座火车站时，租金分别为 $25 / $50 / $100 / $200。',
   },
   // 16: 橙色 1 (巴黎)
   {
@@ -184,13 +184,13 @@ export const BOARD_TILES: readonly TileDefinition[] = [
     houseCost: 1_000_000,
     mortgageValue: 800_000,
   },
-  // 17: 命运行李箱 (Community Chest)
+  // 17: 命运 (Community Chest)
   {
     id: 17,
     name: '命运',
     nameEn: 'Community Chest',
     type: 'CHEST',
-    description: '抽取一张命运行李箱卡片，执行卡面指令。',
+    description: '抽取一张命运卡片，执行卡面指令。',
   },
   // 18: 橙色 2 (纽约)
   {
@@ -268,15 +268,15 @@ export const BOARD_TILES: readonly TileDefinition[] = [
     houseCost: 1_500_000,
     mortgageValue: 1_200_000,
   },
-  // 25: 跨洲航班 3 (纽约肯尼迪机场)
+  // 25: 铁路交通 3 (东京火车站)
   {
     id: 25,
-    name: '纽约肯尼迪国际机场',
-    nameEn: 'New York JFK Airport',
+    name: '东京火车站',
+    nameEn: 'Tokyo Railway Station',
     type: 'AIRPORT',
     price: 2_000_000,
     mortgageValue: 1_000_000,
-    description: '拥有 1/2/3/4 座机场时，租金分别为 25万 / 50万 / 100万 / 200万。',
+    description: '拥有 1/2/3/4 座火车站时，租金分别为 $25 / $50 / $100 / $200。',
   },
   // 26: 黄色 1 (罗马)
   {
@@ -302,11 +302,11 @@ export const BOARD_TILES: readonly TileDefinition[] = [
     houseCost: 1_500_000,
     mortgageValue: 1_300_000,
   },
-  // 28: 公用设施 2 (海水淡化厂)
+  // 28: 公用设施 2 (自来水公司)
   {
     id: 28,
-    name: '海水淡化厂',
-    nameEn: 'Desalination Plant',
+    name: '自来水公司',
+    nameEn: 'Water Works',
     type: 'UTILITY',
     price: 1_500_000,
     mortgageValue: 750_000,
@@ -356,13 +356,13 @@ export const BOARD_TILES: readonly TileDefinition[] = [
     houseCost: 2_000_000,
     mortgageValue: 1_500_000,
   },
-  // 33: 命运行李箱 (Community Chest)
+  // 33: 命运 (Community Chest)
   {
     id: 33,
     name: '命运',
     nameEn: 'Community Chest',
     type: 'CHEST',
-    description: '抽取一张命运行李箱卡片，执行卡面指令。',
+    description: '抽取一张命运卡片，执行卡面指令。',
   },
   // 34: 绿色 3 (马德里)
   {
@@ -376,15 +376,15 @@ export const BOARD_TILES: readonly TileDefinition[] = [
     houseCost: 2_000_000,
     mortgageValue: 1_600_000,
   },
-  // 35: 跨洲航班 4 (悉尼金斯福德机场)
+  // 35: 铁路交通 4 (北京火车站)
   {
     id: 35,
-    name: '悉尼金斯福德机场',
-    nameEn: 'Sydney Kingsford Smith Airport',
+    name: '北京火车站',
+    nameEn: 'Beijing Railway Station',
     type: 'AIRPORT',
     price: 2_000_000,
     mortgageValue: 1_000_000,
-    description: '拥有 1/2/3/4 座机场时，租金分别为 25万 / 50万 / 100万 / 200万。',
+    description: '拥有 1/2/3/4 座火车站时，租金分别为 $25 / $50 / $100 / $200。',
   },
   // 36: 机会 (Chance)
   {
@@ -413,7 +413,7 @@ export const BOARD_TILES: readonly TileDefinition[] = [
     nameEn: 'Luxury Tax',
     type: 'TAX',
     taxAmount: 1_000_000,
-    description: '缴纳超级奢侈税 1,000,000。',
+    description: '缴纳超级奢侈税 $100。',
   },
   // 39: 深蓝 2 (新加坡)
   {
@@ -430,7 +430,7 @@ export const BOARD_TILES: readonly TileDefinition[] = [
 ];
 
 /**
- * 机场租金阶梯 (拥有 1/2/3/4 座)
+ * 火车站租金阶梯 (拥有 1/2/3/4 座)
  */
 export const AIRPORT_RENTS = [250_000, 500_000, 1_000_000, 2_000_000] as const;
 
@@ -449,7 +449,8 @@ export const UTILITY_MULTIPLIERS = {
  * 默认游戏参数配置
  */
 export const DEFAULT_GAME_CONFIG = {
-  playerCount: 4,
+  playerCount: 2, // 需求 10：默认两个玩家
+  gameMode: 'FREE_FOR_ALL' as const,
   turnTimeoutSeconds: 30,
   startingCash: 15_000_000,
   salaryAmount: 2_000_000,

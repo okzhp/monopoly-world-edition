@@ -22,13 +22,12 @@ export const GameSetupModal: React.FC<GameSetupModalProps> = ({
   onClose,
   initialPlayers,
 }) => {
-  const [playerCount, setPlayerCount] = useState<number>(initialPlayers?.length || 4);
+  const [playerCount, setPlayerCount] = useState<number>(Math.min(4, initialPlayers?.length || 2));
+  const [gameMode, setGameMode] = useState<GameConfig['gameMode']>('FREE_FOR_ALL');
   const [players, setPlayers] = useState<PlayerSetupConfig[]>(
-    initialPlayers || [
+    initialPlayers?.slice(0, 4) || [
       { id: 'p1', name: '玩家 1 (人类)', isAI: false, color: DEFAULT_COLORS[0] },
       { id: 'p2', name: '电脑 2 (AI)', isAI: true, color: DEFAULT_COLORS[1] },
-      { id: 'p3', name: '电脑 3 (AI)', isAI: true, color: DEFAULT_COLORS[2] },
-      { id: 'p4', name: '电脑 4 (AI)', isAI: true, color: DEFAULT_COLORS[3] },
     ]
   );
 
@@ -72,7 +71,12 @@ export const GameSetupModal: React.FC<GameSetupModalProps> = ({
   };
 
   const handleLaunch = () => {
-    onStartGame(players.slice(0, playerCount), {
+    if (!validTeams) return;
+    onStartGame(players.slice(0, playerCount).map((player, index) => ({
+      ...player,
+      teamId: gameMode === 'TEAM_2V2' ? player.teamId ?? (index % 2 === 0 ? 'A' : 'B') : undefined,
+    })), {
+      gameMode,
       startingCash,
       mandatoryAuction,
       freeParkingPool,
@@ -85,6 +89,9 @@ export const GameSetupModal: React.FC<GameSetupModalProps> = ({
       maxTurnLimit,
     });
   };
+
+  const selectedTeams = players.slice(0, playerCount).map((player, index) => player.teamId ?? (index % 2 === 0 ? 'A' : 'B'));
+  const validTeams = gameMode !== 'TEAM_2V2' || (playerCount === 4 && selectedTeams.filter((team) => team === 'A').length === 2 && selectedTeams.filter((team) => team === 'B').length === 2);
 
   return (
     <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-50 flex items-center justify-center p-4 animate-in fade-in duration-200">
@@ -108,6 +115,14 @@ export const GameSetupModal: React.FC<GameSetupModalProps> = ({
 
         {/* 表单内容 */}
         <div className="p-5 flex-1 overflow-y-auto space-y-4 text-xs text-slate-200">
+          <div className="space-y-2">
+            <div className="font-bold text-slate-300">对战模式</div>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => setGameMode('FREE_FOR_ALL')} className={`rounded-xl p-3 font-black border ${gameMode === 'FREE_FOR_ALL' ? 'bg-amber-500 text-slate-950 border-amber-400' : 'bg-slate-800 border-slate-700'}`}>个人对战</button>
+              <button type="button" onClick={() => { setGameMode('TEAM_2V2'); handlePlayerCountChange(4); }} className={`rounded-xl p-3 font-black border ${gameMode === 'TEAM_2V2' ? 'bg-amber-500 text-slate-950 border-amber-400' : 'bg-slate-800 border-slate-700'}`}>2v2 团队对战</button>
+            </div>
+            {gameMode === 'TEAM_2V2' && <p className="text-slate-400 leading-relaxed">两队各 2 人，现金与地产分别持有。队友免租，落到队友城市地产时免费加盖；胜利条件按队伍资产或整队淘汰判定。</p>}
+          </div>
           {/* 1. 胜利判定模式深度定制 */}
           <div className="p-3.5 rounded-2xl bg-slate-800/60 border border-amber-500/30 space-y-2.5">
             <span className="font-extrabold text-amber-400 block text-xs flex items-center gap-1.5">
@@ -124,7 +139,7 @@ export const GameSetupModal: React.FC<GameSetupModalProps> = ({
                 }`}
               >
                 <div>经典淘汰制</div>
-                <div className="text-[10px] opacity-75 font-normal">战至最后一人</div>
+                <div className="text-[10px] opacity-75 font-normal">{gameMode === 'TEAM_2V2' ? '战至最后一队' : '战至最后一人'}</div>
               </button>
 
               <button
@@ -163,10 +178,10 @@ export const GameSetupModal: React.FC<GameSetupModalProps> = ({
                   onChange={(e) => setTargetCashGoal(Number(e.target.value))}
                   className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-amber-300 font-bold focus:outline-none"
                 >
-                  <option value={30_000_000}>¥3,000万 (快速竞速)</option>
-                  <option value={50_000_000}>¥5,000万 (标准竞速)</option>
-                  <option value={80_000_000}>¥8,000万 (巅峰对决)</option>
-                  <option value={100_000_000}>¥1 亿 (千亿富豪)</option>
+                  <option value={30_000_000}>$3000 (快速竞速)</option>
+                  <option value={50_000_000}>$5000 (标准竞速)</option>
+                  <option value={80_000_000}>$8000 (巅峰对决)</option>
+                  <option value={100_000_000}>$10000 (千亿富豪)</option>
                 </select>
               </div>
             )}
@@ -191,18 +206,19 @@ export const GameSetupModal: React.FC<GameSetupModalProps> = ({
 
           {/* 2. 人数选择 */}
           <div>
-            <label className="font-bold text-slate-300 block mb-1.5">游戏参与人数 (2 ~ 6 人)：</label>
-            <div className="grid grid-cols-5 gap-2">
-              {[2, 3, 4, 5, 6].map((count) => (
+            <label className="font-bold text-slate-300 block mb-1.5">游戏参与人数 (2 ~ 4 人)：</label>
+            <div className="grid grid-cols-3 gap-2">
+              {[2, 3, 4].map((count) => (
                 <button
                   key={count}
                   type="button"
                   onClick={() => handlePlayerCountChange(count)}
+                  disabled={gameMode === 'TEAM_2V2' && count !== 4}
                   className={`py-2 rounded-xl font-extrabold border transition ${
                     playerCount === count
                       ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md'
                       : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
-                  }`}
+                    } disabled:opacity-30 disabled:cursor-not-allowed`}
                 >
                   {count} 人
                 </button>
@@ -231,9 +247,12 @@ export const GameSetupModal: React.FC<GameSetupModalProps> = ({
                     type="text"
                     value={p.name}
                     onChange={(e) => handlePlayerField(idx, 'name', e.target.value)}
-                    className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs font-bold text-slate-200 focus:outline-none focus:border-amber-400"
+                    className="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs font-bold text-slate-200 focus:outline-none focus:border-amber-400"
                     placeholder="玩家昵称"
                   />
+                  {gameMode === 'TEAM_2V2' && <select aria-label={`${p.name}的队伍`} value={p.teamId ?? (idx % 2 === 0 ? 'A' : 'B')} onChange={(e) => handlePlayerField(idx, 'teamId', e.target.value)} className="bg-slate-900 border border-slate-700 rounded-lg p-1 font-bold text-amber-300">
+                    <option value="A">A 队</option><option value="B">B 队</option>
+                  </select>}
 
                   <div className="flex rounded-lg bg-slate-900 p-0.5 border border-slate-700">
                     <button
@@ -272,16 +291,16 @@ export const GameSetupModal: React.FC<GameSetupModalProps> = ({
                   onChange={(e) => setStartingCash(Number(e.target.value))}
                   className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-slate-200 font-semibold focus:outline-none"
                 >
-                  <option value={10_000_000}>¥1,000万 (紧缩)</option>
-                  <option value={15_000_000}>¥1,500万 (经典标准)</option>
-                  <option value={20_000_000}>¥2,000万 (充裕)</option>
-                  <option value={30_000_000}>¥3,000万 (豪绅)</option>
+                  <option value={10_000_000}>$1000 (紧缩)</option>
+                  <option value={15_000_000}>$1500 (经典标准)</option>
+                  <option value={20_000_000}>$2000 (充裕)</option>
+                  <option value={30_000_000}>$3000 (豪绅)</option>
                 </select>
               </div>
 
               <div>
                 <span className="text-slate-400 block mb-1">
-                  回合思考限时 <span className="text-[10px] text-amber-400/90 font-medium">(联机模式生效)</span>：
+                  回合思考限时 <span className="text-[10px] text-amber-400/90 font-medium">(超时自动行动)</span>：
                 </span>
                 <select
                   value={turnTimeoutSeconds}
@@ -336,7 +355,7 @@ export const GameSetupModal: React.FC<GameSetupModalProps> = ({
                   onChange={(e) => setDoubleSalaryOnGo(e.target.checked)}
                   className="rounded border-slate-700 text-amber-500 focus:ring-amber-500"
                 />
-                <span>精准停留在起点薪水翻倍 (¥4,000,000)</span>
+                <span>精准停留在起点薪水翻倍 ($400)</span>
               </label>
 
               <label className="flex items-center gap-2 cursor-pointer">
@@ -354,6 +373,7 @@ export const GameSetupModal: React.FC<GameSetupModalProps> = ({
 
         {/* 底部确认按钮 */}
         <div className="p-4 bg-slate-950/80 border-t border-slate-800 flex gap-3">
+          {!validTeams && <div role="alert" className="text-rose-400 font-bold">请将 A、B 队各设置为 2 人。</div>}
           <button
             onClick={onClose}
             className="flex-1 py-2.5 rounded-xl font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 transition"
@@ -362,6 +382,7 @@ export const GameSetupModal: React.FC<GameSetupModalProps> = ({
           </button>
           <button
             onClick={handleLaunch}
+            disabled={!validTeams}
             className="flex-1 py-2.5 rounded-xl font-black bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-slate-950 shadow-lg shadow-amber-500/20 active:scale-95 transition"
           >
             开启新对局 🚀

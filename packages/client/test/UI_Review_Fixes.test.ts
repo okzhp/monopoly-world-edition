@@ -1,16 +1,29 @@
 import assert from 'node:assert';
-import { MonopolyEngine } from '@monopoly/core';
-import { formatCurrency } from '../src/utils/boardLayout.ts';
+import { MonopolyEngine, DEFAULT_GAME_CONFIG } from '@monopoly/core';
+import { formatCurrency, formatActionLogMessage } from '../src/utils/boardLayout.ts';
 
 console.log('🧪 Testing Phase 3.5 UI Review Fixes...');
 
-// 1. 验证货币格式化 (formatCurrency) 统一与千分位规范
+// 1. 验证货币格式化 (formatCurrency)（需求 1 & 需求 3：删掉万/w，无英文逗号，使用 $ 符号）
 {
-  assert.strictEqual(formatCurrency(500_000), '¥50万');
-  assert.strictEqual(formatCurrency(15_000_000), '¥1,500万');
-  assert.strictEqual(formatCurrency(20_000_000), '¥2,000万');
-  assert.strictEqual(formatCurrency(120_000_000), '¥1.2亿');
-  console.log('  ✅ PASS: formatCurrency 规范对齐（15,000,000 -> ¥1,500万，带千分位且无千万割裂口径）');
+  assert.strictEqual(formatCurrency(500_000), '$50');
+  assert.strictEqual(formatCurrency(15_000_000), '$1500');
+  assert.strictEqual(formatCurrency(20_000_000), '$2000');
+  assert.strictEqual(formatCurrency(120_000_000), '$12000');
+
+  // 验证行动日志文本中的金额格式化与无逗号规范 (需求 1 & 需求 3)
+  const rawMsg = '【玩家 1】顺时针经过起点(GO)，领取定期薪资 2000000。';
+  assert.strictEqual(formatActionLogMessage(rawMsg), '【玩家 1】顺时针经过起点(GO)，领取定期薪资 $200。');
+
+  const commaMsg = '【玩家 1】资产总计 1,000 元，支付 1600000。';
+  assert.strictEqual(formatActionLogMessage(commaMsg), '【玩家 1】资产总计 1000 元，支付 $160。');
+  assert.strictEqual(formatActionLogMessage('现金 $1000000，收入 1,000,000。'), '现金 $100，收入 $100。');
+  assert.strictEqual(formatActionLogMessage('竞拍金额 65000。'), '竞拍金额 $6.5。');
+
+  // 验证默认 2 名玩家
+  assert.strictEqual(DEFAULT_GAME_CONFIG.playerCount, 2);
+
+  console.log('  ✅ PASS: formatCurrency & formatActionLogMessage 规范对齐（无逗号无万，$X 标识，默认2名玩家）');
 }
 
 // 2. 验证 DebtModal 均匀拆除校验与按钮禁用态对齐（UI-1）

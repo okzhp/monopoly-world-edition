@@ -5,7 +5,7 @@ export { CHANCE_CARDS, COMMUNITY_CHEST_CARDS };
 
 /**
  * 卡牌牌堆管理器
- * 支持机会卡与命运行李箱牌堆的洗牌、抽取、放回底部与出狱许可证持有流转
+ * 支持机会卡与命运牌堆的洗牌、抽取、放回底部与出狱许可证持有流转
  */
 export class CardDeckManager {
   private chanceDrawPile: CardDefinition[] = [];

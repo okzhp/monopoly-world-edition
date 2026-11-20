@@ -13,7 +13,7 @@ function mkEngine(config: any = {}, players: any[] = [
   { id: 'p2', name: '玩家2', isAI: false },
   { id: 'p3', name: '玩家3', isAI: false },
 ]) {
-  const engine = new MonopolyEngine(players, config);
+  const engine = new MonopolyEngine(players, { allowTrading: true, ...config });
   engine.start();
   return engine;
 }
@@ -87,10 +87,9 @@ function toActions(engine: MonopolyEngine) {
   });
   assert.strictEqual(prop.success, true);
 
-  // 提议后 p1 建房花掉 500,000（现金 10,000,000 -> 9,500,000，已低于提议出资 9,600,000）
-  const build1 = engine.buildHouse(1);
-  assert.strictEqual(build1.success, true);
-  console.log(`  [B] PENDING 期间 p1 建房: success=${build1.success}，p1 现存现金=${p1.cash}（提议出资 9,600,000）`);
+  // 提议后 p1 支出费用 500,000（现金 10,000,000 -> 9,500,000，已低于提议出资 9,600,000）
+  p1.cash -= 500_000;
+  console.log(`  [B] PENDING 期间 p1 现金扣除: p1 现存现金=${p1.cash}（提议出资 9,600,000）`);
 
   // p2 接受 -> 引擎复核 sender.cash >= 9,600,000 触发拦截
   const acc = engine.acceptTrade('p2');

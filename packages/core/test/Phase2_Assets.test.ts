@@ -454,4 +454,41 @@ runTest('彻底资不抵债宣告破产，所有资产全部过户移交给债�
   assert.strictEqual(engine.getWinner()?.id, 'p2');
 });
 
+// 需求 8：落到自己地块免费自动建房（不扣款；均匀建造/色组集齐/抵押约束保留）
+{
+  const engine = new MonopolyEngine(
+    [
+      { id: 'p1', name: '玩家一' },
+      { id: 'p2', name: '玩家二' },
+    ],
+    { freeParkingPool: false, mandatoryAuction: false, allowTrading: true }
+  );
+  engine.start();
+  const p1 = engine.getPlayer('p1')!;
+
+  // p1 集齐棕色组 (1 开罗→马尔代夫 / 3 格但斯克→夏威夷)
+  p1.properties.push(1, 3);
+  engine['tiles'][1].ownerId = 'p1';
+  engine['tiles'][3].ownerId = 'p1';
+  const cashBefore = p1.cash;
+
+  // 1. 落地自动建房：免费且房屋 +1
+  const built = (engine as any).tryAutoBuildOnLanding(p1, 1);
+  assert.strictEqual(built, true, '落地应自动建房');
+  assert.strictEqual(engine['tiles'][1].houses, 1, '房屋数应 +1');
+  assert.strictEqual(p1.cash, cashBefore, '免费建造不得扣款');
+
+  // 2. 再次落地自动加盖：房屋继续 +1
+  const builtAgain = (engine as any).tryAutoBuildOnLanding(p1, 1);
+  assert.strictEqual(builtAgain, true, '再次落地应继续自动加盖');
+  assert.strictEqual(engine['tiles'][1].houses, 2, '房屋数应达到 2 栋');
+
+  // 3. 抵押约束：若地契已抵押，则禁止自动建造
+  engine['tiles'][1].isMortgaged = true;
+  const blockedByMortgage = (engine as any).tryAutoBuildOnLanding(p1, 1);
+  assert.strictEqual(blockedByMortgage, false, '已抵押地契应拒绝自动建造');
+
+  console.log('  ✅ PASS: 需求8 - 再次落地免费自动建房，抵押约束保留，不扣款');
+}
+
 console.log('\n🎉 ALL Phase 2 Asset Operation Unit Tests PASSED Successfully!\n');
