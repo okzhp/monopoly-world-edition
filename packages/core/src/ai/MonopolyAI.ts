@@ -2,7 +2,7 @@ import { MonopolyEngine } from '../engine/MonopolyEngine.js';
 import { getTile, getColorGroupTiles } from '../board/index.js';
 import { calculateUnmortgageCost } from '../board/mortgage.js';
 import type { TradeProposal, PlayerState } from '../types/index.js';
-import { allied, cashBuffer, expectedRent, propertyMultiplier, purchaseBudget, chooseLiquidation, type AIView, type LiquidationOption } from './strategy.js';
+import { allied, cashBuffer, propertyMultiplier, purchaseBudget, chooseLiquidation, type AIView, type LiquidationOption } from './strategy.js';
 
 /**
  * 本地轻量 AI 决策代理
@@ -132,17 +132,8 @@ export class MonopolyAI {
         const redeem=currentPlayer.properties.filter(id=>engine.getTileRuntime(id).isMortgaged && engine.canUnmortgageProperty(currentPlayer.id,id).success && currentPlayer.cash-calculateUnmortgageCost(getTile(id),engine.getTileRuntime(id))>=buffer)
           .sort((a,b)=>propertyMultiplier(view,currentPlayer,b)-propertyMultiplier(view,currentPlayer,a)||a-b)[0];
         if(redeem!==undefined)return engine.unmortgageProperty(redeem).success;
-        // Paid construction only on legal, evenly built complete groups; keep a reserve
-        // and leave at least eight house pieces for free teammate landing upgrades.
-        const supply=32-view.tiles.reduce((sum,t)=>sum+(t.houses<5?t.houses:0),0);
-        if(view.config.gameMode!=='TEAM_2V2'||supply>8){
-          const builds=currentPlayer.properties.filter(id=>engine.canBuildHouse(currentPlayer.id,id).success && currentPlayer.cash-(getTile(id).houseCost??0)>=buffer+view.config.salaryAmount*.5);
-          builds.sort((a,b)=>{
-            const gain=(id:number)=>{const t=getTile(id),level=engine.getTileRuntime(id).houses;return ((t.rentTiers?.[level+1]??0)-expectedRent(view,id))/Math.max(1,t.houseCost??1);};
-            return gain(b)-gain(a)||a-b;
-          });
-          if(builds.length)return engine.buildHouse(builds[0]).success;
-        }
+        // Match manual play: buildings are earned only by landing on an owned
+        // or teammate city. Never spend cash upgrading a whole colour group.
 
         // 尝试主动交易：同一回合至多尝试一次，如果 AI 仅差 1 块地产集齐色组垄断，且手头现金充裕 (>5,000,000)
         const tradeKey = `${currentPlayer.id}_${engine.getCurrentRound()}`;

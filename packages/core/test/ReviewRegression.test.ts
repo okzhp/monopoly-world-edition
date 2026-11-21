@@ -49,6 +49,28 @@ for (const hotel of [false, true]) {
   assert.equal(player.cash, cash);
 }
 
+// Downgrading a hotel needs four house pieces from the same finite bank supply.
+for (const usedHouses of [28, 29, 32]) {
+  const engine = create();
+  const player = engine.getCurrentPlayer();
+  player.properties.push(1);
+  Object.assign(engine.getTileRuntime(1), { ownerId: player.id, houses: 5 });
+  const otherCities = BOARD_TILES.filter(tile => tile.type === 'PROPERTY' && tile.id !== 1);
+  let remaining = usedHouses;
+  for (const tile of otherCities) {
+    const houses = Math.min(4, remaining);
+    engine.getTileRuntime(tile.id).houses = houses;
+    remaining -= houses;
+  }
+  const cash = player.cash;
+  const allowed = usedHouses === 28;
+  assert.equal(engine.canSellHouse(player.id, 1).success, allowed);
+  assert.equal(engine.sellHouse(1).success, allowed);
+  assert.equal(engine.getTileRuntime(1).houses, allowed ? 4 : 5);
+  assert.equal(engine.getTotalBuiltHouses(), allowed ? 32 : usedHouses);
+  assert.equal(player.cash, cash + (allowed ? getTile(1).houseCost! / 2 : 0));
+}
+
 // Malformed bids must not poison the authoritative auction state.
 {
   const engine = create();

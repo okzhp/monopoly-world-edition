@@ -1,0 +1,59 @@
+{
+  "games": 10000,
+  "roundCap": 120,
+  "decisions": 8889613,
+  "seconds": 50,
+  "cohorts": [
+    {
+      "name": "4人默认",
+      "n": 4,
+      "auction": false,
+      "trade": false,
+      "team": false,
+      "games": 2500,
+      "finished": 2500,
+      "limited": 2041,
+      "buildEvents": 103129
+    },
+    {
+      "name": "4人拍卖交易",
+      "n": 4,
+      "auction": true,
+      "trade": true,
+      "team": false,
+      "games": 2500,
+      "finished": 2500,
+      "limited": 1864,
+      "buildEvents": 101793
+    },
+    {
+      "name": "2人默认",
+      "n": 2,
+      "auction": false,
+      "trade": false,
+      "team": false,
+      "games": 2500,
+      "finished": 2500,
+      "limited": 1045,
+      "buildEvents": 84794
+    },
+    {
+      "name": "2v2拍卖",
+      "n": 4,
+      "auction": true,
+      "trade": false,
+      "team": true,
+      "games": 2500,
+      "finished": 2500,
+      "limited": 738,
+      "buildEvents": 104249
+    }
+  ],
+  "checks": [
+    "no paid automated construction",
+    "only landed tile upgrades",
+    "32 houses / 12 hotels inventory after every action",
+    "no decision stalls"
+  ],
+  "limitation": "Games may end at the configured 120-round cap; this is a safety and rule-parity check, not a game-duration balance certification."
+}

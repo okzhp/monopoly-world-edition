@@ -1,0 +1,60 @@
+{
+  "metrics": {
+    "center": {
+      "width": 1019.125,
+      "height": 776,
+      "x": 207.4375,
+      "y": 213
+    },
+    "panels": [
+      {
+        "width": 280,
+        "height": 306.65625
+      },
+      {
+        "width": 280,
+        "height": 306.65625
+      },
+      {
+        "width": 280,
+        "height": 306.65625
+      }
+    ],
+    "dice": [
+      96,
+      96
+    ],
+    "font": true,
+    "pageHeight": 1685
+  },
+  "desktopViewports": [
+    {
+      "viewport": 1280,
+      "panel": 280,
+      "strip": 1293.125,
+      "scroll": 1301
+    },
+    {
+      "viewport": 1440,
+      "panel": 280,
+      "strip": 1293.125,
+      "scroll": 1354
+    },
+    {
+      "viewport": 1920,
+      "panel": 280,
+      "strip": 1293.125,
+      "scroll": 1370
+    }
+  ],
+  "keyboardFocus": "2px",
+  "runtimeErrors": [],
+  "states": [
+    "two",
+    "four",
+    "team",
+    "debt",
+    "paused"
+  ],
+  "note": "Review-only visual fixtures; production event/clock behavior is covered by npm test."
+}

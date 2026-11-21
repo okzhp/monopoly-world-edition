@@ -433,8 +433,6 @@ function drawTileContent(
     return;
   }
 
-  if (drawBoardArtwork(ctx, def.type, x + 1, y + 1, w - 2, h - 2,formatCurrency(salary))) return;
-
   // Use a stable local coordinate system so names/prices fit at every board size.
   if (side !== 'CORNER' && Math.abs(h - 132) > 0.01) {
     const scale = h / 132;
@@ -449,7 +447,7 @@ function drawTileContent(
     return;
   }
 
-  drawTileFace(ctx, rect, def, runtime);
+  drawTileFace(ctx, rect, def, runtime, salary);
 }
 
 function drawTileFace(
@@ -457,12 +455,23 @@ function drawTileFace(
   rect: ReturnType<typeof computeBoardLayout>[0],
   def: TileDefinition,
   runtime: TileRuntimeState | undefined,
+  salary = 2_000_000
 ) {
   const { x, y, width: w, height: h, side } = rect;
 
-  // 1. 角格特殊渲染
+  // 1. 角格特殊渲染 (风格二：现代精致微质感立体风)
   if (side === 'CORNER') {
-    drawCornerTile(ctx, rect, def);
+    drawCornerTile(ctx, rect, def, salary);
+    return;
+  }
+
+  // 2. 机会与命运格特殊渲染 (风格二：现代精致微质感立体风)
+  if (def.type === 'CHANCE') {
+    drawModernChanceTile(ctx, rect);
+    return;
+  }
+  if (def.type === 'CHEST') {
+    drawModernDestinyTile(ctx, rect);
     return;
   }
 
@@ -615,26 +624,6 @@ function drawTileFace(
   } else if (def.type === 'UTILITY') {
     ctx.font = '22px sans-serif';
     ctx.fillText(def.id === 12 ? '⚡' : '💧', iconX, iconY);
-  } else if (def.type === 'CHANCE') {
-    ctx.fillStyle = '#ea580c';
-    ctx.font = 'bold 26px sans-serif';
-    ctx.fillText('?', iconX, iconY);
-  } else if (def.type === 'CHEST') {
-    // 需求 4：命运格子的 logo 为醒目的红橙色感叹号徽章
-    ctx.save();
-    const badgeR = 12;
-    ctx.fillStyle = '#ea580c';
-    ctx.beginPath();
-    ctx.arc(iconX, iconY, badgeR, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '900 17px sans-serif';
-    ctx.fillText('!', iconX, iconY + 0.5);
-    ctx.restore();
   } else if (def.type === 'TAX') {
     ctx.font = '22px sans-serif';
     ctx.fillText('⚖️', iconX, iconY);
@@ -841,50 +830,535 @@ function drawOwnershipMark(ctx:CanvasRenderingContext2D,rect:ReturnType<typeof c
 }
 
 /**
- * 绘制四个角格
+ * 兼容旧版浏览器的圆角矩形辅助函数
+ */
+function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, w, h, r);
+  } else {
+    r = Math.min(r, w / 2, h / 2);
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+}
+
+/**
+ * 警徽星形绘制辅助函数
+ */
+function drawStar(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  spikes: number,
+  outerRadius: number,
+  innerRadius: number,
+  fillColor: string
+) {
+  let rot = (Math.PI / 2) * 3;
+  let x = cx;
+  let y = cy;
+  const step = Math.PI / spikes;
+
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - outerRadius);
+  for (let i = 0; i < spikes; i++) {
+    x = cx + Math.cos(rot) * outerRadius;
+    y = cy + Math.sin(rot) * outerRadius;
+    ctx.lineTo(x, y);
+    rot += step;
+
+    x = cx + Math.cos(rot) * innerRadius;
+    y = cy + Math.sin(rot) * innerRadius;
+    ctx.lineTo(x, y);
+    rot += step;
+  }
+  ctx.lineTo(cx, cy - outerRadius);
+  ctx.closePath();
+  ctx.fillStyle = fillColor;
+  ctx.fill();
+}
+
+/**
+ * 绘制四个角格（风格二：现代精致微质感立体风，免位图纯矢量绘制）
  */
 function drawCornerTile(
   ctx: CanvasRenderingContext2D,
   rect: ReturnType<typeof computeBoardLayout>[0],
-  def: TileDefinition
+  def: TileDefinition,
+  salary: number = 2_000_000,
 ) {
-  const { id, centerX: cx, centerY: cy } = rect;
+  const { id, x, y, width: w, height: h, centerX: cx, centerY: cy } = rect;
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
+  // 0: 起点 (GO) - 现代微质感红色胶囊 + 烫金薪资（按要求删除“经过/停留奖励”文字）
   if (id === 0) {
-    ctx.fillStyle = '#ef4444';
-    ctx.font = '900 28px sans-serif';
-    ctx.fillText('GO ➡️', cx, cy - 16);
-    ctx.fillStyle = '#fde047';
-    ctx.font = 'bold 13px sans-serif';
-    ctx.fillText('领取薪资', cx, cy + 10);
-    ctx.font = 'bold 13px sans-serif';
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+
+    // 1. 中央 GO 红色动感胶囊（舒展居中）
+    const capsuleW = Math.min(w * 0.76, 106);
+    const capsuleH = 50;
+    const capsuleX = cx - capsuleW / 2;
+    const capsuleY = cy - 28;
+
+    const goGrad = ctx.createLinearGradient(capsuleX, capsuleY, capsuleX + capsuleW, capsuleY + capsuleH);
+    goGrad.addColorStop(0, '#f43f5e');
+    goGrad.addColorStop(1, '#be123c');
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(190, 18, 60, 0.32)';
+    ctx.shadowBlur = 8;
+    ctx.shadowOffsetY = 3;
+    ctx.beginPath();
+    drawRoundedRect(ctx, capsuleX, capsuleY, capsuleW, capsuleH, 13);
+    ctx.fillStyle = goGrad;
+    ctx.fill();
+    ctx.restore();
+
+    // 顶部微高光反光层
+    ctx.beginPath();
+    drawRoundedRect(ctx, capsuleX + 2, capsuleY + 2, capsuleW - 4, capsuleH * 0.44, 11);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
+    ctx.fill();
+
+    // 现代流线粗箭头（指向左侧顺时针前进方向 ⬅️）
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const arrowY = capsuleY + capsuleH / 2;
+    const arrowTipX = capsuleX + capsuleW * 0.22;
+    const arrowTailX = capsuleX + capsuleW * 0.38;
+    ctx.beginPath();
+    ctx.moveTo(arrowTailX, arrowY);
+    ctx.lineTo(arrowTipX, arrowY);
+    ctx.moveTo(arrowTipX + 7, arrowY - 6);
+    ctx.lineTo(arrowTipX, arrowY);
+    ctx.lineTo(arrowTipX + 7, arrowY + 6);
+    ctx.stroke();
+
+    // 白字 GO（置于右侧，与左指箭头形成自然前进动势 ⬅️ GO）
     ctx.fillStyle = '#ffffff';
-    ctx.fillText('+$200', cx, cy + 28);
-  } else if (id === 10) {
-    ctx.fillStyle = '#f97316';
-    ctx.font = 'bold 22px sans-serif';
-    ctx.fillText('⛓️ 监狱', cx, cy - 14);
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = 'bold 12px sans-serif';
-    ctx.fillText('探监区 / 服刑', cx, cy + 14);
-  } else if (id === 20) {
-    ctx.fillStyle = '#eab308';
-    ctx.font = 'bold 24px sans-serif';
-    ctx.fillText('🚗 停车', cx, cy - 14);
-    ctx.fillStyle = '#fde047';
-    ctx.font = 'bold 13px sans-serif';
-    ctx.fillText('免费休息格', cx, cy + 14);
-  } else if (id === 30) {
-    ctx.fillStyle = '#dc2626';
-    ctx.font = 'bold 24px sans-serif';
-    ctx.fillText('👮 前往监狱', cx, cy - 14);
-    ctx.fillStyle = '#f87171';
-    ctx.font = 'bold 12px sans-serif';
-    ctx.fillText('强制羁押', cx, cy + 14);
+    ctx.font = '900 24px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillText('GO', capsuleX + capsuleW * 0.66, arrowY + 0.5);
+
+    // 2. 底部薪资浮雕胶囊
+    const pillW = Math.min(w * 0.64, 88);
+    const pillH = 22;
+    const pillX = cx - pillW / 2;
+    const pillY = cy + 32;
+
+    const moneyGrad = ctx.createLinearGradient(pillX, pillY, pillX, pillY + pillH);
+    moneyGrad.addColorStop(0, '#fde047');
+    moneyGrad.addColorStop(1, '#eab308');
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(202, 138, 4, 0.25)';
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetY = 2;
+    ctx.beginPath();
+    drawRoundedRect(ctx, pillX, pillY, pillW, pillH, 6);
+    ctx.fillStyle = moneyGrad;
+    ctx.fill();
+    ctx.strokeStyle = '#ca8a04';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.fillStyle = '#713f12';
+    ctx.font = 'bold 12.5px sans-serif';
+    ctx.fillText(`+${formatCurrency(salary)}`, cx, pillY + pillH / 2 + 0.5);
   }
+  // 10: 监狱 / 探监 (JAIL) - 现代微质感深色立体舱 + 走廊
+  else if (id === 10) {
+    ctx.fillStyle = '#f1f5f9';
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+
+    // 1. 左上角 88x88 深石板灰立体牢房
+    const cellW = Math.min(w * 0.62, 88);
+    const cellH = Math.min(h * 0.62, 88);
+    const cellX = x + 7;
+    const cellY = y + 7;
+
+    const cellGrad = ctx.createLinearGradient(cellX, cellY, cellX + cellW, cellY + cellH);
+    cellGrad.addColorStop(0, '#1e293b');
+    cellGrad.addColorStop(1, '#0f172a');
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.2)';
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 3;
+    ctx.beginPath();
+    drawRoundedRect(ctx, cellX, cellY, cellW, cellH, 8);
+    ctx.fillStyle = cellGrad;
+    ctx.fill();
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+
+    // 4根镀铬金属圆柱栅栏
+    for (let i = 0; i < 4; i++) {
+      const bx = cellX + 16 + i * 18;
+      ctx.beginPath();
+      ctx.moveTo(bx, cellY + 9);
+      ctx.lineTo(bx, cellY + cellH - 9);
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      // 高光反光细线
+      ctx.beginPath();
+      ctx.moveTo(bx, cellY + 9);
+      ctx.lineTo(bx, cellY + cellH - 9);
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
+
+    // 警戒红光光晕
+    ctx.save();
+    ctx.shadowColor = '#ef4444';
+    ctx.shadowBlur = 6;
+    ctx.beginPath();
+    ctx.arc(cellX + cellW / 2, cellY + 22, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#ef4444';
+    ctx.fill();
+    ctx.restore();
+
+    // 拘留标签
+    ctx.beginPath();
+    drawRoundedRect(ctx, cellX + cellW / 2 - 21, cellY + 50, 42, 18, 4);
+    ctx.fillStyle = '#ea580c';
+    ctx.fill();
+    ctx.strokeStyle = '#fed7aa';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 9.5px sans-serif';
+    ctx.fillText('拘 留', cellX + cellW / 2, cellY + 59.5);
+
+    // 2. 外部现代探监通道
+    ctx.fillStyle = '#1e293b';
+    ctx.font = 'bold 12.5px sans-serif';
+    ctx.fillText('探　监', cellX + cellW / 2, y + h - 21);
+
+    ctx.fillStyle = '#64748b';
+    ctx.font = 'bold 8px sans-serif';
+    ctx.fillText('VISITING ZONE', cellX + cellW / 2, y + h - 9);
+
+    // 右侧通道垂直文字
+    ctx.save();
+    ctx.translate(x + w - 18, y + cellH / 2);
+    ctx.rotate(Math.PI / 2);
+    ctx.fillStyle = '#475569';
+    ctx.font = 'bold 9.5px sans-serif';
+    ctx.fillText('安全通行', 0, 0);
+    ctx.restore();
+  }
+  // 20: 免费停车 (FREE PARKING) - 科技蓝立体圆盘 + 顶视跑车
+  else if (id === 20) {
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+
+    // 顶部标题
+    ctx.fillStyle = '#0369a1';
+    ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillText('免费停车场', cx, y + 22);
+
+    ctx.fillStyle = '#0284c7';
+    ctx.font = 'bold 8px sans-serif';
+    ctx.fillText('FREE PARKING', cx, y + 33);
+
+    // 中央立体科技蓝圆盘
+    const discY = cy - 2;
+    const discR = 29;
+    const parkGrad = ctx.createLinearGradient(cx - discR, discY - discR, cx + discR, discY + discR);
+    parkGrad.addColorStop(0, '#0ea5e9');
+    parkGrad.addColorStop(1, '#0284c7');
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(2, 132, 199, 0.35)';
+    ctx.shadowBlur = 8;
+    ctx.shadowOffsetY = 3;
+    ctx.beginPath();
+    ctx.arc(cx, discY, discR, 0, Math.PI * 2);
+    ctx.fillStyle = parkGrad;
+    ctx.fill();
+    ctx.restore();
+
+    // 顶视流线跑车矢量造型
+    ctx.beginPath();
+    ctx.moveTo(cx - 7, discY - 18);
+    ctx.bezierCurveTo(cx - 13, discY - 14, cx - 13, discY + 14, cx - 7, discY + 18);
+    ctx.lineTo(cx + 7, discY + 18);
+    ctx.bezierCurveTo(cx + 13, discY + 14, cx + 13, discY - 14, cx + 7, discY - 18);
+    ctx.closePath();
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+
+    // 前后挡风玻璃
+    ctx.fillStyle = '#0369a1';
+    ctx.beginPath();
+    ctx.moveTo(cx - 5, discY - 11);
+    ctx.lineTo(cx + 5, discY - 11);
+    ctx.lineTo(cx + 4, discY - 5);
+    ctx.lineTo(cx - 4, discY - 5);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(cx - 4, discY + 5);
+    ctx.lineTo(cx + 4, discY + 5);
+    ctx.lineTo(cx + 5, discY + 11);
+    ctx.lineTo(cx - 5, discY + 11);
+    ctx.closePath();
+    ctx.fill();
+
+    // 车顶金色 P 标
+    ctx.beginPath();
+    ctx.arc(cx, discY, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 6.5px sans-serif';
+    ctx.fillText('P', cx, discY + 0.5);
+
+    // 底部状态药丸
+    ctx.beginPath();
+    drawRoundedRect(ctx, cx - 44, y + h - 23, 88, 17, 8.5);
+    ctx.fillStyle = '#e0f2fe';
+    ctx.fill();
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    ctx.fillStyle = '#0369a1';
+    ctx.font = 'bold 8.5px sans-serif';
+    ctx.fillText('休息站 · 零费用', cx, y + h - 14.5);
+  }
+  // 30: 前往监狱 (GO TO JAIL) - 警徽盾牌 + 指引光束
+  else if (id === 30) {
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+
+    // 顶部警告标题
+    ctx.fillStyle = '#b91c1c';
+    ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillText('前往监狱', cx, y + 22);
+
+    ctx.fillStyle = '#dc2626';
+    ctx.font = 'bold 8px sans-serif';
+    ctx.fillText('GO TO JAIL', cx, y + 33);
+
+    // 中央警徽盾牌
+    const sx = cx;
+    const sy = cy - 3;
+    ctx.save();
+    ctx.shadowColor = 'rgba(29, 78, 216, 0.35)';
+    ctx.shadowBlur = 8;
+    ctx.shadowOffsetY = 3;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy - 24);
+    ctx.lineTo(sx + 21, sy - 13);
+    ctx.lineTo(sx + 21, sy + 7);
+    ctx.quadraticCurveTo(sx + 21, sy + 21, sx, sy + 27);
+    ctx.quadraticCurveTo(sx - 21, sy + 21, sx - 21, sy + 7);
+    ctx.lineTo(sx - 21, sy - 13);
+    ctx.closePath();
+
+    const badgeGrad = ctx.createLinearGradient(sx - 21, sy - 24, sx + 21, sy + 27);
+    badgeGrad.addColorStop(0, '#3b82f6');
+    badgeGrad.addColorStop(1, '#1d4ed8');
+    ctx.fillStyle = badgeGrad;
+    ctx.fill();
+    ctx.restore();
+
+    // 盾牌中央金星
+    drawStar(ctx, sx, sy - 6, 5, 8, 3.5, '#fbbf24');
+
+    // 红色斜指引箭头
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(sx - 7, sy + 9);
+    ctx.lineTo(sx + 7, sy + 9);
+    ctx.moveTo(sx + 2, sy + 4);
+    ctx.lineTo(sx + 7, sy + 9);
+    ctx.lineTo(sx + 2, sy + 14);
+    ctx.stroke();
+
+    // 红色警报灯
+    ctx.beginPath();
+    ctx.arc(sx, sy + 15, 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#ef4444';
+    ctx.fill();
+
+    // 底部状态药丸
+    ctx.beginPath();
+    drawRoundedRect(ctx, cx - 44, y + h - 23, 88, 17, 8.5);
+    ctx.fillStyle = '#fee2e2';
+    ctx.fill();
+    ctx.strokeStyle = '#f87171';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    ctx.fillStyle = '#991b1b';
+    ctx.font = 'bold 8.5px sans-serif';
+    ctx.fillText('立即羁押 · 跳过起点', cx, y + h - 14.5);
+  }
+
+  ctx.restore();
+}
+
+/**
+ * 绘制机会格（风格二：现代精致微质感立体风）
+ */
+function drawModernChanceTile(
+  ctx: CanvasRenderingContext2D,
+  rect: ReturnType<typeof computeBoardLayout>[0]
+) {
+  const { x, y, width: w, height: h, centerX: cx, centerY: cy } = rect;
+
+  ctx.save();
+  // 卡片底色
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(x, y, w, h);
+
+  // 顶部标题
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ea580c';
+  ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText('机　会', cx, y + 24);
+
+  ctx.fillStyle = '#f97316';
+  ctx.font = 'bold 7.5px sans-serif';
+  ctx.fillText('CHANCE', cx, y + 35);
+
+  // 中央微质感浮雕圆盘
+  const discY = cy + 5;
+  const discR = 26;
+  const grad = ctx.createLinearGradient(cx - discR, discY - discR, cx + discR, discY + discR);
+  grad.addColorStop(0, '#fb923c');
+  grad.addColorStop(1, '#ea580c');
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(234, 88, 12, 0.35)';
+  ctx.shadowBlur = 8;
+  ctx.shadowOffsetY = 3;
+  ctx.beginPath();
+  ctx.arc(cx, discY, discR, 0, Math.PI * 2);
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.restore();
+
+  // 微反光内环
+  ctx.beginPath();
+  ctx.arc(cx, discY, discR - 3.5, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  // 3D 粗体立体问号
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 28px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText('?', cx, discY + 10);
+
+  // 底部副标
+  ctx.fillStyle = '#c2410c';
+  ctx.font = 'bold 8.5px sans-serif';
+  ctx.fillText('抽取机会卡', cx, y + h - 14);
+
+  ctx.restore();
+}
+
+/**
+ * 绘制命运格（风格二：现代精致微质感立体风）
+ */
+function drawModernDestinyTile(
+  ctx: CanvasRenderingContext2D,
+  rect: ReturnType<typeof computeBoardLayout>[0]
+) {
+  const { x, y, width: w, height: h, centerX: cx, centerY: cy } = rect;
+
+  ctx.save();
+  // 卡片底色
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(x, y, w, h);
+
+  // 顶部标题
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#0284c7';
+  ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText('命　运', cx, y + 24);
+
+  ctx.fillStyle = '#0369a1';
+  ctx.font = 'bold 7.5px sans-serif';
+  ctx.fillText('DESTINY', cx, y + 35);
+
+  // 中央微质感浮雕圆盘
+  const discY = cy + 5;
+  const discR = 26;
+  const grad = ctx.createLinearGradient(cx - discR, discY - discR, cx + discR, discY + discR);
+  grad.addColorStop(0, '#38bdf8');
+  grad.addColorStop(1, '#0284c7');
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(2, 132, 199, 0.35)';
+  ctx.shadowBlur = 8;
+  ctx.shadowOffsetY = 3;
+  ctx.beginPath();
+  ctx.arc(cx, discY, discR, 0, Math.PI * 2);
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.restore();
+
+  // 微反光内环
+  ctx.beginPath();
+  ctx.arc(cx, discY, discR - 3.5, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  // 3D 粗体立体感叹号
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 28px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText('!', cx, discY + 10);
+
+  // 底部副标
+  ctx.fillStyle = '#0369a1';
+  ctx.font = 'bold 8.5px sans-serif';
+  ctx.fillText('抽取命运卡', cx, y + h - 14);
 
   ctx.restore();
 }

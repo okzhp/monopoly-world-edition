@@ -1239,6 +1239,11 @@ export class MonopolyEngine {
       return { success: false, message: '该地产上没有可变卖的房屋或地标大厦' };
     }
 
+    // A hotel returns to the bank and must be replaced by four actual houses.
+    if (tileRuntime.houses === 5 && this.getTotalBuiltHouses() + 4 > 32) {
+      return { success: false, message: '银行普通房屋库存不足4栋，暂时无法将地标大厦拆回4栋房屋' };
+    }
+
     const colorGroup = tileDef.colorGroup;
     const groupTiles = getColorGroupTiles(colorGroup);
 
