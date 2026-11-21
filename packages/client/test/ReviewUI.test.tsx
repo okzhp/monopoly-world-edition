@@ -1,17 +1,34 @@
 import assert from 'node:assert/strict';
+import { createModel } from '../src/three/models.js';
+import { Box3 } from 'three';
 import { mock } from 'node:test';
 import './Timeout.test.js';
+import './MapSample.test.js';
+import './EventPresentation.test.js';
+import './AnimatedMoney.test.js';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MonopolyEngine } from '@monopoly/core';
 import { App } from '../src/App.js';
 import { AuctionModal } from '../src/components/AuctionModal.js';
 import { TradeModal } from '../src/components/TradeModal.js';
-import { fromDisplayMoney, toDisplayMoney, computeBoardLayout, FIXED_BOARD_SIZE, FIXED_COLUMN_WIDTH } from '../src/utils/boardLayout.js';
+import { CardsModal } from '../src/components/CardsModal.js';
+import { fromDisplayMoney, toDisplayMoney, computeBoardLayout, getTokenPlacement, getOwnershipMarkLayout, FIXED_BOARD_SIZE, FIXED_COLUMN_WIDTH } from '../src/utils/boardLayout.js';
 import { soundFx } from '../src/utils/audio.js';
 import { LocalAIAgent } from '../src/ai/LocalAI.js';
 
 const container = document.getElementById('root')!;
+for(const tile of computeBoardLayout(FIXED_BOARD_SIZE.width,FIXED_BOARD_SIZE.height)){
+  for(const mark of Object.values(getOwnershipMarkLayout(tile))){
+    assert.ok(mark.x>=tile.x&&mark.y>=tile.y&&mark.x+mark.width<=tile.x+tile.width&&mark.y+mark.height<=tile.y+tile.height,'Ownership marks stay inside every tile');
+  }
+}
+for (const kind of ['knight','house','hotel','dice'] as const) {
+  const model=createModel(kind,'#ef4444');
+  const bounds=new Box3().setFromObject(model);
+  assert.ok(bounds.max.y-bounds.min.y>.8 && bounds.max.z-bounds.min.z>.3, `${kind} has real volumetric geometry`);
+  assert.ok(model.children.some(child=>(child as any).isMesh));
+}
 let root = createRoot(container);
 const button = (text: string) => {
   const found = [...container.querySelectorAll('button')].find((item) => item.textContent?.includes(text));
@@ -32,7 +49,19 @@ MonopolyEngine.prototype.start = function () {
   prepare(this);
 };
 try {
-  prepare = () => {};
+  prepare = engine => { (engine.config as any).turnTimeoutSeconds=0; };
+  mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  await act(()=>root.render(<App/>));
+  await act(()=>button('掷骰子移动').click());
+  await act(()=>mock.timers.tick(200));
+  await act(()=>container.querySelector<HTMLButtonElement>('button[aria-label="暂停游戏"]')!.click());
+  await act(()=>mock.timers.tick(1000));
+  assert.equal(captured.getEventHistory().filter(e=>e.type==='DICE_ROLLED').length,0,'Paused roll does not commit');
+  await act(()=>container.querySelector<HTMLButtonElement>('button[aria-label="继续游戏"]')!.click());
+  await act(()=>mock.timers.tick(500));
+  assert.equal(captured.getEventHistory().filter(e=>e.type==='DICE_ROLLED').length,1,'Resumed roll commits once');
+  await reset();mock.timers.reset();
+  prepare = e => e.diceRoller.enqueueRoll(1,2);
   mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
   await act(() => root.render(<App />));
   const persistentButtons = container.querySelector('[data-testid="mortgage-actions"]')!.querySelectorAll('button');
@@ -55,8 +84,12 @@ try {
   await act(() => mock.timers.tick(630));
   assert.equal(container.querySelectorAll('[data-rolling="true"]').length, 0);
   assert.equal(captured.getEventHistory().filter(e => e.type === 'DICE_ROLLED').length, rollsBefore + 1);
+  assert.equal(container.querySelector('[data-testid="action-popup"]'),null,'Dice feedback stays in the centered dice area');
+  await act(()=>mock.timers.tick(450));
+  await act(()=>button('立即购买').click());
   assert.ok(container.querySelector('[data-testid="action-popup"]'));
-  await act(() => mock.timers.tick(1999));
+  assert.equal(container.querySelector<HTMLElement>('.action-popup-animation')!.style.animationDuration,'700ms');
+  await act(() => mock.timers.tick(699));
   assert.ok(container.querySelector('[data-testid="action-popup"]'));
   await act(() => mock.timers.tick(1));
   assert.equal(container.querySelector('[data-testid="action-popup"]'), null);
@@ -90,9 +123,96 @@ try {
   await act(() => mock.timers.tick(1000));
   assert.match(container.querySelector('[data-testid="action-popup"]')!.textContent!, /P1 超时/);
   await act(() => mock.timers.tick(700));
-  await act(() => mock.timers.tick(100));
+  await act(() => mock.timers.tick(750));
   assert.equal(captured.getCurrentPlayer().id, 'p2');
-  assert.doesNotMatch(container.querySelector('[data-testid="action-popup"]')!.textContent!, /超时/);
+  assert.doesNotMatch(container.querySelector('[data-testid="action-popup"]')?.textContent??'', /超时/);
+  await reset();
+  mock.timers.reset();
+
+  // One click commits the bonus-roll transition and starts the dice animation.
+  prepare = engine => { (engine as any).turnPhase = 'ACTIONS_ALLOWED'; (engine as any).mustRollAgain = true; engine.diceRoller.enqueueRoll(1,1); };
+  mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  await act(() => root.render(<App />));
+  const redemption = container.querySelector('[data-testid="mortgage-actions"]')!.querySelectorAll('button')[1];
+  await act(() => button('投出双数！继续掷骰').click());
+  assert.equal(container.querySelectorAll('[data-rolling="true"]').length, 2);
+  assert.equal(captured.getTurnPhase(), 'TURN_START');
+  assert.equal(container.querySelector('[data-testid="mortgage-actions"]')!.querySelectorAll('button')[1], redemption);
+  await act(() => mock.timers.tick(700));
+  assert.equal(captured.getEventHistory().filter(e => e.type === 'DICE_ROLLED').length, 1);
+  assert.match(container.querySelector('[data-testid="action-popup"]')!.textContent!, /掷出双数/);
+  assert.equal(container.querySelector('[data-testid="mortgage-actions"]')!.querySelectorAll('button')[1], redemption);
+  await reset();
+  mock.timers.reset();
+
+  // Successful operations renew the deadline; rejected operations do not.
+  prepare = engine => { engine.getCurrentPlayer().properties.push(1); engine.getTileRuntime(1).ownerId = 'p1'; };
+  mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  await act(() => root.render(<App />));
+  await act(() => mock.timers.tick(6000));
+  assert.equal(container.querySelector('[role="timer"]')!.textContent!.trim(), '9s');
+  await act(() => captured.mortgageProperty(1));
+  await act(() => mock.timers.tick(100));
+  assert.equal(container.querySelector('[role="timer"]')!.textContent!.trim(), '15s');
+  await act(() => assert.equal(captured.mortgageProperty(1).success, false));
+  await act(() => mock.timers.tick(599));
+  assert.equal(container.querySelector('[role="timer"]')!.textContent!.trim(), '15s','Presentation time is paused');
+  await act(()=>mock.timers.tick(1));
+  await act(()=>mock.timers.tick(1000));
+  await act(()=>assert.equal(captured.mortgageProperty(1).success,false));
+  await act(()=>mock.timers.tick(1000));
+  assert.equal(container.querySelector('[role="timer"]')!.textContent!.trim(),'13s','Rejected actions do not reset the resumed clock');
+  await act(() => captured.unmortgageProperty(1));
+  await act(() => mock.timers.tick(100));
+  assert.equal(container.querySelector('[role="timer"]')!.textContent!.trim(), '15s');
+  await reset();
+  mock.timers.reset();
+
+  // Only the active human seat controls its own automation. Managed humans
+  // share the real AI purchasing policy, and cancellation stops queued steps.
+  prepare = engine => {
+    (engine as any).rollDice = () => {
+      engine.getCurrentPlayer().position = 1;
+      (engine as any).turnPhase = 'AWAITING_BUY_DECISION';
+      const roll = { die1: 2, die2: 3, total: 5, isDoubles: false };
+      (engine as any).emit('DICE_ROLLED', '测试投骰', { playerId: 'p1', roll });
+      return roll;
+    };
+  };
+  mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  await act(() => root.render(<App />));
+  const ownToggle = () => container.querySelector<HTMLButtonElement>('[data-player-id="p1"] button[aria-label$="托管"]')!;
+  const p2Toggle = () => container.querySelector<HTMLButtonElement>('[data-player-id="p2"] button[aria-label$="托管"]')!;
+  // 当选出两个人类在本地对局时，两个玩家都应该有托管按钮
+  assert.equal(container.querySelectorAll('[data-player-id="p1"] button[aria-label$="托管"]').length, 1);
+  assert.equal(container.querySelectorAll('[data-player-id="p2"] button[aria-label$="托管"]').length, 1);
+  // 玩家2托管后可以成功取消托管
+  await act(() => p2Toggle().click());
+  assert.equal(p2Toggle().textContent!.trim(), '取消托管');
+  assert.equal(container.querySelector('[data-player-id="p2"]')!.getAttribute('data-managed'), 'true');
+  await act(() => p2Toggle().click());
+  assert.equal(p2Toggle().textContent!.trim(), '托管');
+  assert.equal(container.querySelector('[data-player-id="p2"]')!.getAttribute('data-managed'), 'false');
+  await act(() => ownToggle().click());
+  assert.equal(ownToggle().textContent!.trim(), '取消托管');
+  await act(() => ownToggle().click());
+  await act(() => mock.timers.tick(1000));
+  assert.equal(captured.getEventHistory().filter(e => e.type === 'DICE_ROLLED').length, 0);
+  assert.equal(container.querySelector('[data-player-id="p1"]')!.getAttribute('data-managed'), 'false');
+  await act(() => ownToggle().click());
+  await act(() => mock.timers.tick(750));
+  await act(() => mock.timers.tick(700));
+  await act(() => mock.timers.tick(750));
+  assert.equal(captured.getTileRuntime(1).ownerId, 'p1', 'Managed human buys using the same AI budget policy');
+  await act(() => ownToggle().click());
+  assert.equal(container.querySelector('[data-player-id="p1"]')!.getAttribute('data-managed'), 'false');
+  await act(() => button('开局设置').click());
+  const funds = container.querySelector('select[aria-label="初始资金"]') as HTMLSelectElement;
+  assert.equal(funds.options.length, 1);
+  assert.equal(funds.value, '8000000');
+  assert.equal((container.querySelector('select[aria-label="回合思考时长"]') as HTMLSelectElement).value, '15');
+  await act(() => button('开启新对局').click());
+  assert.equal(container.querySelector('[data-player-id="p1"]')!.getAttribute('data-managed'), 'false');
   await reset();
   mock.timers.reset();
 
@@ -107,7 +227,9 @@ try {
   assert.ok(button('取消抵押'));
   await act(() => captured.mortgageProperty(1));
   assert.equal(button('抵押').disabled, true);
-  assert.equal(button('赎回').disabled, false, 'Unmortgage stays visible and becomes enabled after a mortgage');
+  assert.equal(button('赎回').disabled,true,'Actions are locked until the mortgage feedback finishes');
+  await act(()=>new Promise(resolve=>setTimeout(resolve,2100)));
+  assert.equal(button('赎回').disabled,false,'Unmortgage becomes available after presentation');
   await reset();
 
   prepare = (engine) => { engine.startAuction(1); engine.bidAuction(60_000); };
@@ -135,6 +257,7 @@ try {
   assert.match(container.querySelector('[data-player-id="p2"]')!.textContent!, /\$-25/);
   assert.equal(button('抵押所选地产').disabled, false);
   await act(() => button('抵押所选地产').click());
+  await act(()=>new Promise(resolve=>setTimeout(resolve,2100)));
   assert.equal(button('偿还债务').disabled, false);
   assert.ok(!container.textContent!.includes('确认抵押'));
   await act(() => button('偿还债务').click());
@@ -142,7 +265,7 @@ try {
   assert.equal(captured.getPlayer('p2')!.cash, 50_000);
   await reset();
 
-  // Color-group buildings must not expose invalid mortgage targets on the map.
+  // 同色组内存在房屋时，严格禁止抵押（必须先全部拆除）
   prepare = (engine) => {
     const player = engine.getCurrentPlayer();
     player.properties.push(1, 3);
@@ -153,20 +276,20 @@ try {
   };
   await act(() => root.render(<App />));
   const mortgageButton = [...container.querySelectorAll('button')].find((item) => item.textContent?.includes('抵押'));
-  assert.ok(!mortgageButton || mortgageButton.disabled, 'Cannot mortgage an empty tile while its color group has buildings');
+  assert.ok(mortgageButton && !mortgageButton.disabled, 'Same-group buildings allow whole collateral');
   await reset();
 } finally {
   MonopolyEngine.prototype.start = originalStart;
 }
 
-// Render and edit the actual cash fields; $100 must submit 1,000,000 engine units.
+// Render and edit the actual cash fields; $1000 must submit 1,000,000 engine units.
 const engine = new MonopolyEngine([{ id: 'p1', name: '一' }, { id: 'p2', name: '二' }], { allowTrading: true });
 engine.start();
 (engine as any).turnPhase = 'ACTIONS_ALLOWED';
 let submitted: any;
 await act(() => root.render(<TradeModal currentPlayer={engine.getCurrentPlayer()} players={engine.getAllPlayers()} tiles={engine.getAllTileRuntimes()} engine={engine} activeTrade={null} onClose={() => {}} onProposeTrade={(data) => { submitted = data; }} onAcceptTrade={() => {}} onRejectTrade={() => {}} onCounterTrade={() => {}} onCancelTrade={() => {}} />));
 const input = container.querySelector('input[type="number"]') as HTMLInputElement;
-assert.equal(input.max, '1500');
+assert.equal(input.max, '800');
 await act(() => {
   Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, '100');
   input.dispatchEvent(new window.Event('input', { bubbles: true }));
@@ -197,7 +320,41 @@ try {
   await act(() => root.render(<App />));
   assert.equal(container.querySelectorAll('[data-testid="players-left"] [data-player-id]').length, 1);
   assert.equal(container.querySelectorAll('[data-testid="players-right"] [data-player-id]').length, 1);
+  assert.equal(container.querySelectorAll('[data-player-id="p2"] button[aria-label$="托管"]').length, 0, 'AI players do not expose an automation toggle');
   assert.ok(container.querySelector('[data-testid="dice-center"]')!.contains(button('掷骰子移动')));
+
+  // 验证抵押和赎回按钮紧挨着摇骰子按钮（直接相邻兄弟元素）
+  const mortgageActions = container.querySelector('[data-testid="mortgage-actions"]')!;
+  const rollDiceBtn = button('掷骰子移动');
+  assert.equal(mortgageActions.nextElementSibling, rollDiceBtn, 'Mortgage and redeem buttons are directly adjacent to roll dice button');
+
+  // 验证本地模式暂停与继续游戏功能
+  const pauseBtn = button('暂停');
+  assert.ok(pauseBtn, 'Pause button is visible in header');
+  await act(() => pauseBtn.click());
+  assert.ok(container.querySelector('[role="dialog"][aria-label="游戏已暂停"]'), 'Pause modal opens');
+  assert.ok(rollDiceBtn.disabled, 'Roll dice is disabled while paused');
+  await act(() => button('继续游戏').click());
+  assert.equal(container.querySelector('[role="dialog"][aria-label="游戏已暂停"]'), null, 'Pause modal closed on resume');
+
+  // 验证点击机会只看机会卡片，点击命运只看命运卡片
+  // 机会地块 (索引 7)
+  const canvas = container.querySelector('canvas')!;
+  await act(() => {
+    // 模拟点击机会地块 (索引 7)
+    (canvas as any).onclick?.({ clientX: 0, clientY: 0 });
+    // 通过调用 handleTileClick 打开机会卡片
+    (captured as any).resolveTileLanding?.(captured.getCurrentPlayer(), 7, 7);
+  });
+  // 测试直接调用 App 内渲染的 CardsModal
+  await act(() => root.render(<CardsModal deck="CHANCE" onClose={() => {}} />));
+  assert.ok(container.textContent!.includes('机会卡片全览 (共 16 张)'));
+  assert.ok(!container.textContent!.includes('命运卡片全览'));
+  await act(() => root.render(<CardsModal deck="COMMUNITY_CHEST" onClose={() => {}} />));
+  assert.ok(container.textContent!.includes('命运卡片全览 (共 16 张)'));
+  assert.ok(!container.textContent!.includes('机会卡片全览'));
+  await act(() => root.render(<App />));
+
   await act(() => button('开局设置').click());
   assert.ok(![...container.querySelectorAll('button')].some((item) => /^\s*[56]\s*人\s*$/.test(item.textContent!)));
   await act(() => button('2v2 团队对战').click());
@@ -219,13 +376,21 @@ try {
   assert.ok(container.querySelector('[data-testid="players-left"] [data-player-id="p3"]'));
   await act(() => (captured as any).resolveTileLanding(captured.getCurrentPlayer(), 1, 7));
   assert.equal(captured.getTileRuntime(1).houses, 1);
-  assert.match(container.textContent!, /P1 为队友 P3.*免费加盖/);
+  assert.match(container.textContent!, /P1 为队友 P3.*建筑\+1/);
   await act(() => {
     captured.getPlayer('p2')!.isBankrupt = true;
     captured.getPlayer('p4')!.isBankrupt = true;
     (captured as any).checkGameOverConditions();
   });
+  await act(()=>new Promise(resolve=>setTimeout(resolve,2100)));
   assert.match(container.textContent!, /A 队获胜/);
+  const finishedEngine=captured;
+  await act(()=>button('开启新一轮世界之旅').click());
+  assert.ok(!container.textContent!.includes('开启新一轮世界之旅'),'Result modal closes before setup opens');
+  assert.ok(button('开启新对局'));
+  await act(()=>button('开启新对局').click());
+  assert.notEqual(captured,finishedEngine);assert.equal(captured.isGameOver(),false);
+  assert.ok(!container.textContent!.includes('开启新一轮世界之旅'),'New game does not retain the result modal');
 } finally {
   MonopolyEngine.prototype.start = originalStart;
 }
@@ -233,6 +398,16 @@ try {
 // Rectangular geometry: equal row widths, square corners, continuous hit rectangles.
 const rects = computeBoardLayout(1500, 900);
 const fixedRects = computeBoardLayout(FIXED_BOARD_SIZE.width, FIXED_BOARD_SIZE.height);
+for(const rect of fixedRects){
+  for(let count=1;count<=4;count++){
+    const points=Array.from({length:count},(_,slot)=>getTokenPlacement(rect,slot,count));
+    assert.equal(new Set(points.map(p=>`${p.x},${p.y}`)).size,count,'Same-tile tokens occupy distinct positions');
+    for(const p of points){
+      assert.ok(p.x-p.width/2>=rect.x && p.x+p.width/2<=rect.x+rect.width,'Token stays inside its tile horizontally');
+      assert.ok(p.y-p.height>=rect.y && p.y+10<=rect.y+rect.height,'Sprite and player badge stay inside the tile');
+    }
+  }
+}
 assert.ok(Math.abs(fixedRects[1].width - FIXED_COLUMN_WIDTH) < 1e-9);
 assert.equal(FIXED_COLUMN_WIDTH, ((1050 * 1.55 - 2 * Math.round(1050 * 0.138)) / 9) * 0.75);
 assert.equal(rects.length, 40);

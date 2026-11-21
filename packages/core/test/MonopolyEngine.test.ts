@@ -86,7 +86,8 @@ runTest('引擎初始化玩家状态与开局流程', () => {
   assert.strictEqual(engine.getAllPlayers().length, 2);
 
   const p1 = engine.getPlayer('p1')!;
-  assert.strictEqual(p1.cash, 15_000_000);
+  assert.strictEqual(p1.cash, 8_000_000);
+  assert.strictEqual(engine.config.turnTimeoutSeconds, 15);
   assert.strictEqual(p1.position, 0);
   assert.strictEqual(p1.inJail, false);
 
@@ -219,7 +220,7 @@ runTest('购买无主地与扣除资金', () => {
 
   const bought = engine.buyProperty();
   assert.strictEqual(bought, true);
-  assert.strictEqual(p1.cash, 15_000_000 - 600_000);
+  assert.strictEqual(p1.cash, 8_000_000 - 600_000);
   assert.strictEqual(engine.getTileRuntime(3).ownerId, 'p1');
   assert.deepStrictEqual(p1.properties, [3]);
 });
@@ -238,18 +239,18 @@ runTest('他人踩入收取基础租金与同色组翻倍机制', () => {
   engine.getTileRuntime(1).ownerId = 'p1';
   p1.properties.push(1);
 
-  // 此时 p1 尚未集齐棕色组，基础租金为 20,000
+  // 此时 p1 尚未集齐棕色组，基础租金为 120,000
   let rentCalc = engine.calculateRent(1);
-  assert.strictEqual(rentCalc.finalRent, 20_000);
+  assert.strictEqual(rentCalc.finalRent, 120_000);
   assert.strictEqual(rentCalc.isFullColorSet, false);
 
   // p1 再集齐格但斯克 (3)，完成棕色全套
   engine.getTileRuntime(3).ownerId = 'p1';
   p1.properties.push(3);
 
-  // 全套同色组未盖房时，空地租金翻倍：20,000 * 2 = 40,000
+  // 全套同色组未盖房时，空地租金翻倍：120,000 * 2 = 240,000
   rentCalc = engine.calculateRent(1);
-  assert.strictEqual(rentCalc.finalRent, 40_000);
+  assert.strictEqual(rentCalc.finalRent, 240_000);
   assert.strictEqual(rentCalc.isFullColorSet, true);
 
   // 结束 p1 回合，转到 p2
@@ -268,9 +269,9 @@ runTest('他人踩入收取基础租金与同色组翻倍机制', () => {
   engine.rollDice();
 
   assert.strictEqual(p2.position, 1);
-  // p2 经过起点先获得薪水 2,000,000，随后支付租金 40,000 给 p1
-  assert.strictEqual(p2.cash, 10_000_000 + 2_000_000 - 40_000);
-  assert.strictEqual(p1.cash, 10_000_000 + 40_000);
+  // p2 经过起点先获得薪水 2,000,000，随后支付租金 240,000 给 p1
+  assert.strictEqual(p2.cash, 10_000_000 + 2_000_000 - 240_000);
+  assert.strictEqual(p1.cash, 10_000_000 + 240_000);
 });
 
 runTest('机场数量阶梯租金计算 (25万/50万/100万/200万)', () => {

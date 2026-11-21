@@ -1,37 +1,20 @@
 import { CardDefinition, CardDeckType } from '../types/index.js';
 import { CHANCE_CARDS, COMMUNITY_CHEST_CARDS } from './cardsData.js';
-
 export { CHANCE_CARDS, COMMUNITY_CHEST_CARDS };
 
-/**
- * 卡牌牌堆管理器
- * 支持机会卡与命运牌堆的洗牌、抽取、放回底部与出狱许可证持有流转
- */
+/** Played cards return to the bottom. Only after a complete pass is the whole
+ * available deck shuffled; held jail cards stay outside until actually returned. */
 export class CardDeckManager {
   private chanceDrawPile: CardDefinition[] = [];
-  private chanceDiscardPile: CardDefinition[] = [];
-
   private chestDrawPile: CardDefinition[] = [];
-  private chestDiscardPile: CardDefinition[] = [];
-
-  constructor(private readonly rng: () => number = Math.random) {
-    this.reset();
-  }
-
-  /**
-   * 重置并初始化两个牌堆
-   */
+  private remaining = { CHANCE: 0, COMMUNITY_CHEST: 0 };
+  constructor(private readonly rng: () => number = Math.random) { this.reset(); }
   public reset(): void {
     this.chanceDrawPile = this.shuffle([...CHANCE_CARDS]);
-    this.chanceDiscardPile = [];
-
     this.chestDrawPile = this.shuffle([...COMMUNITY_CHEST_CARDS]);
-    this.chestDiscardPile = [];
+    this.remaining.CHANCE = this.chanceDrawPile.length;
+    this.remaining.COMMUNITY_CHEST = this.chestDrawPile.length;
   }
-
-  /**
-   * Fisher-Yates 数组洗牌
-   */
   private shuffle<T>(array: T[]): T[] {
     const list = [...array];
     for (let i = list.length - 1; i > 0; i--) {
@@ -40,62 +23,28 @@ export class CardDeckManager {
     }
     return list;
   }
-
-  /**
-   * 抽取一张指定类型的卡牌
-   */
   public drawCard(deck: CardDeckType): CardDefinition {
-    const isChance = deck === 'CHANCE';
-    let drawPile = isChance ? this.chanceDrawPile : this.chestDrawPile;
-    const discardPile = isChance ? this.chanceDiscardPile : this.chestDiscardPile;
-
-    if (drawPile.length === 0) {
-      if (discardPile.length === 0) {
-        // 若弃牌堆也空（理论上极罕见），重新加载初始卡池
-        const initialCards = isChance ? CHANCE_CARDS : COMMUNITY_CHEST_CARDS;
-        drawPile = this.shuffle([...initialCards]);
-      } else {
-        // 将弃牌堆洗回抽牌堆
-        drawPile = this.shuffle([...discardPile]);
-        discardPile.length = 0;
-      }
-
-      if (isChance) {
-        this.chanceDrawPile = drawPile;
-      } else {
-        this.chestDrawPile = drawPile;
-      }
+    let pile = deck === 'CHANCE' ? this.chanceDrawPile : this.chestDrawPile;
+    if (!pile.length) throw new Error('没有可抽取的卡牌');
+    if (this.remaining[deck] === 0) {
+      pile = this.shuffle(pile);
+      if (deck === 'CHANCE') this.chanceDrawPile = pile;
+      else this.chestDrawPile = pile;
+      this.remaining[deck] = pile.length;
     }
-
-    const card = drawPile.shift()!;
-    return card;
+    this.remaining[deck]--;
+    return pile.shift()!;
   }
-
-  /**
-   * 将卡片归还到弃牌堆（出狱许可证使用后，或普通卡结算后）
-   */
   public returnCard(card: CardDefinition): void {
-    if (card.deck === 'CHANCE') {
-      this.chanceDiscardPile.push(card);
-    } else {
-      this.chestDiscardPile.push(card);
-    }
+    const pile = card.deck === 'CHANCE' ? this.chanceDrawPile : this.chestDrawPile;
+    pile.push(card);
   }
-
-  /**
-   * 获取当前两牌堆剩余张数
-   */
-  public getDeckStatus(): {
-    chanceRemaining: number;
-    chanceDiscarded: number;
-    chestRemaining: number;
-    chestDiscarded: number;
-  } {
+  public getDeckStatus() {
     return {
-      chanceRemaining: this.chanceDrawPile.length,
-      chanceDiscarded: this.chanceDiscardPile.length,
-      chestRemaining: this.chestDrawPile.length,
-      chestDiscarded: this.chestDiscardPile.length,
+      chanceRemaining: this.remaining.CHANCE,
+      chanceDiscarded: this.chanceDrawPile.length - this.remaining.CHANCE,
+      chestRemaining: this.remaining.COMMUNITY_CHEST,
+      chestDiscarded: this.chestDrawPile.length - this.remaining.COMMUNITY_CHEST,
     };
   }
 }

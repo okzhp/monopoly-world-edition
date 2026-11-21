@@ -160,7 +160,7 @@ runTest('BUG-03: 抵押后计算 calculateTotalAsset 净资产不虚增', () => 
   engine.getTileRuntime(39).ownerId = 'p1';
 
   const assetBefore = engine.calculateTotalAsset(p1);
-  assert.strictEqual(assetBefore, 10_000_000, '买地后总资产仍为 1000万 (600万现金 + 400万地产)');
+  assert.strictEqual(assetBefore, 8_000_000, '买地后净资产为 800万 (600万现金 + 200万地产抵押价值)');
 
   // 抵押新加坡获得 2,000,000 现金
   engine.mortgageProperty(39);
@@ -169,8 +169,8 @@ runTest('BUG-03: 抵押后计算 calculateTotalAsset 净资产不虚增', () => 
   const assetAfterMortgage = engine.calculateTotalAsset(p1);
   assert.strictEqual(
     assetAfterMortgage,
-    10_000_000,
-    '抵押后总净资产应保持 1000万 (800万现金 + 200万抵押净权益)，严禁虚增'
+    8_000_000,
+    '抵押后总净资产应保持 800万 (800万现金 + 0 未抵押价值)，严禁虚增'
   );
 
   // 赎回解抵押：支付 2,200,000 (含 10% 利息)
@@ -180,7 +180,7 @@ runTest('BUG-03: 抵押后计算 calculateTotalAsset 净资产不虚增', () => 
   const assetAfterUnmortgage = engine.calculateTotalAsset(p1);
   assert.strictEqual(
     assetAfterUnmortgage,
-    9_800_000,
+    7_800_000,
     '赎回后总资产应准确扣除支付给银行的 20万 利息成本'
   );
 });

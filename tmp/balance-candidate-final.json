@@ -1,0 +1,155 @@
+{
+  "label": "candidate",
+  "seed": "0x72f61a + paired index * 7919 + cohort * 104729",
+  "roundLimit": 120,
+  "totalGames": 10000,
+  "seconds": 33.3179746,
+  "cohorts": [
+    {
+      "name": "4人默认",
+      "n": 4,
+      "auction": false,
+      "trade": false,
+      "team": false,
+      "games": 2500,
+      "finished": 2500,
+      "limited": 1126,
+      "stalled": 0,
+      "wins": [
+        672,
+        650,
+        570,
+        608
+      ],
+      "bankruptcies": 5854,
+      "cardBankruptcies": 35,
+      "decisions": 2316663,
+      "decisionMs": 8903.031299999178,
+      "decisionMaxMs": 0.9420000000000073,
+      "avgFirstBankruptcy": 57.05295566502463,
+      "gamesWithBankruptcy": 2436,
+      "avgRounds": 97.8056,
+      "decisionMeanMs": 0.003843041176036039
+    },
+    {
+      "name": "4人拍卖交易",
+      "n": 4,
+      "auction": true,
+      "trade": true,
+      "team": false,
+      "games": 2500,
+      "finished": 2500,
+      "limited": 835,
+      "stalled": 0,
+      "wins": [
+        580,
+        564,
+        601,
+        755
+      ],
+      "bankruptcies": 6295,
+      "cardBankruptcies": 30,
+      "decisions": 2586268,
+      "decisionMs": 13851.007800001802,
+      "decisionMaxMs": 2.925100000000384,
+      "avgFirstBankruptcy": 48.283910386965374,
+      "gamesWithBankruptcy": 2455,
+      "avgRounds": 87.7984,
+      "decisionMeanMs": 0.0053555964811078365
+    },
+    {
+      "name": "2人默认",
+      "n": 2,
+      "auction": false,
+      "trade": false,
+      "team": false,
+      "games": 2500,
+      "finished": 2500,
+      "limited": 438,
+      "stalled": 0,
+      "wins": [
+        1289,
+        1211,
+        0,
+        0
+      ],
+      "bankruptcies": 2062,
+      "cardBankruptcies": 9,
+      "decisions": 1248087,
+      "decisionMs": 3750.7659000016733,
+      "decisionMaxMs": 1.7662000000000262,
+      "avgFirstBankruptcy": 75.8137730358875,
+      "gamesWithBankruptcy": 2062,
+      "avgRounds": 83.5552,
+      "decisionMeanMs": 0.003005211896287417
+    },
+    {
+      "name": "2v2拍卖",
+      "n": 4,
+      "auction": true,
+      "trade": false,
+      "team": true,
+      "games": 2500,
+      "finished": 2500,
+      "limited": 557,
+      "stalled": 0,
+      "wins": [
+        596,
+        639,
+        560,
+        705
+      ],
+      "bankruptcies": 4652,
+      "cardBankruptcies": 18,
+      "decisions": 1978792,
+      "decisionMs": 6299.86909999973,
+      "decisionMaxMs": 0.827199999999948,
+      "avgFirstBankruptcy": 41.891295463833266,
+      "gamesWithBankruptcy": 2447,
+      "avgRounds": 72.518,
+      "decisionMeanMs": 0.003183694445904233
+    }
+  ],
+  "decks": {
+    "chance": {
+      "cards": 16,
+      "bankIn": 2250000,
+      "bankOut": 150000,
+      "transfers": [
+        {
+          "id": "chance_pay_players",
+          "perPlayer": 250000
+        }
+      ],
+      "repairs": [
+        {
+          "id": "chance_repairs",
+          "house": 150000,
+          "hotel": 600000
+        }
+      ]
+    },
+    "chest": {
+      "cards": 16,
+      "bankIn": 3550000,
+      "bankOut": 1650000,
+      "transfers": [
+        {
+          "id": "chest_opera_night",
+          "perPlayer": 200000
+        },
+        {
+          "id": "chest_birthday",
+          "perPlayer": 100000
+        }
+      ],
+      "repairs": [
+        {
+          "id": "chest_street_repairs",
+          "house": 200000,
+          "hotel": 800000
+        }
+      ]
+    }
+  }
+}

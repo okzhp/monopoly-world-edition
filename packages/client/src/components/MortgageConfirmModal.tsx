@@ -1,5 +1,5 @@
 import React from 'react';
-import { getTile, TileRuntimeState } from '@monopoly/core';
+import { getTile, TileRuntimeState, calculateMortgageValue, calculateUnmortgageCost } from '@monopoly/core';
 import { formatCurrency } from '../utils/boardLayout.js';
 
 interface MortgageConfirmModalProps {
@@ -14,13 +14,15 @@ interface MortgageConfirmModalProps {
 export const MortgageConfirmModal: React.FC<MortgageConfirmModalProps> = ({
   tileId,
   mode,
+  tileRuntime,
   playerCash,
   onConfirm,
   onCancel,
 }) => {
   const def = getTile(tileId);
-  const mortgageValue = def.mortgageValue || 0;
-  const unmortgageCost = Math.floor(mortgageValue * 1.1);
+  const runtime=tileRuntime??{id:tileId,ownerId:null,houses:0,isMortgaged:false};
+  const mortgageValue = calculateMortgageValue(def,runtime.houses);
+  const unmortgageCost = calculateUnmortgageCost(def,runtime);
 
   const isMortgage = mode === 'MORTGAGE';
   const canAffordUnmortgage = playerCash >= unmortgageCost;
@@ -75,7 +77,7 @@ export const MortgageConfirmModal: React.FC<MortgageConfirmModalProps> = ({
         {/* 规则说明 */}
         <p className="text-xs text-slate-300 leading-relaxed px-2">
           {isMortgage
-            ? '抵押后地产将进入抵押状态，抵押期间无法向路过玩家收取租金，且无法盖房。随时可支付本金+10%利息赎回。'
+            ? '抵押后保留并冻结建筑，期间停租，不能盖房或拆房。可支付实际抵押本金+10%利息赎回。'
             : '赎回后地产将立即解除抵押状态，恢复正常向路过玩家收取租金，并可继续盖房。'}
         </p>
 

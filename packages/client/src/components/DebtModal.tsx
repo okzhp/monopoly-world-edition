@@ -1,5 +1,5 @@
 import React from 'react';
-import { DebtState, PlayerState, TileRuntimeState, MonopolyEngine, getTile } from '@monopoly/core';
+import { DebtState, PlayerState, TileRuntimeState, MonopolyEngine, getTile,calculateMortgageValue } from '@monopoly/core';
 import { formatFullCurrency, COLOR_GROUP_PALETTE } from '../utils/boardLayout.js';
 
 interface DebtModalProps {
@@ -150,7 +150,7 @@ export const DebtModal: React.FC<DebtModalProps> = ({
                           title={mortCheck.success ? '抵押地产折现 50%' : mortCheck.message}
                           className="px-2 py-1 text-[11px] font-semibold rounded bg-rose-600 hover:bg-rose-500 disabled:opacity-30 disabled:cursor-not-allowed text-white transition"
                         >
-                          抵押 (+{formatFullCurrency((def.mortgageValue || 0))})
+                          抵押 (+{formatFullCurrency(calculateMortgageValue(def,runtime.houses))})
                         </button>
                       )}
 

@@ -34,7 +34,7 @@ assert.deepEqual(create().getAllPlayers().map((p) => p.teamId), ['A', 'B', 'A', 
   assert.equal(engine.getTileRuntime(1).ownerId, 'p3');
   assert.deepEqual([actor.cash, owner.cash], cash);
   const event = engine.getEventHistory().find((event) => event.type === 'HOUSE_BUILT')!;
-  assert.match(event.message, /玩家1.*队友.*玩家3.*免费自动加盖/);
+  assert.match(event.message, /玩家1.*队友.*玩家3.*建筑\+1/);
   assert.equal(event.data!.ownerId, 'p3');
   assert.equal(event.data!.teammateLanding, true);
   assert.equal(event.playerId, 'p1');

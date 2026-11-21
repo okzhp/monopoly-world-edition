@@ -1,8 +1,13 @@
+let visualTime=0;
+const buildingStages=new Map<string,{count:number;start:number}>();
+import {modelFrame} from '../three/models.js';
+import {BoardViewport} from './BoardViewport.js';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { PlayerState, TileRuntimeState, TileDefinition, getTile } from '@monopoly/core';
-import { computeBoardLayout, COLOR_GROUP_PALETTE, getTokenOffset, formatCurrency, getPlayerShortBadge, FIXED_BOARD_SIZE } from '../utils/boardLayout.js';
+import { computeBoardLayout, COLOR_GROUP_PALETTE, getTokenPlacement, getOwnershipMarkLayout, formatCurrency, getPlayerShortBadge, FIXED_BOARD_SIZE } from '../utils/boardLayout.js';
 import { soundFx } from '../utils/audio.js';
 import { drawBoardArtwork, loadBoardArtwork } from '../utils/boardArtwork.js';
+import type { VisualMovement } from '../animations/EventPresentationQueue.js';
 
 interface BoardCanvasProps {
   players: readonly PlayerState[];
@@ -14,9 +19,14 @@ interface BoardCanvasProps {
   targetPosition: number | null;
   freeParkingPool: number;
   highlightTileIds?: number[];
+  highlightOwnerId?: string | null;
   interactionMode?: 'MORTGAGE' | 'UNMORTGAGE' | null;
   onMovementComplete?: () => void;
   children?: React.ReactNode;
+  paused?: boolean;
+  movement?: VisualMovement|null;
+  managedMotion?: boolean;
+  salaryAmount?: number;
 }
 
 interface TokenAnimState {
@@ -25,6 +35,9 @@ interface TokenAnimState {
   targetPos: number;
   isMoving: boolean;
   hopProgress: number;
+  direction?:number;
+  stepsRemaining?:number;
+  teleport?:boolean;
 }
 
 export const BoardCanvas: React.FC<BoardCanvasProps> = ({
@@ -35,10 +48,16 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
   selectedTileId,
   freeParkingPool,
   highlightTileIds,
+  highlightOwnerId,
   interactionMode,
   onMovementComplete,
   children,
+  paused = false,
+  movement,
+  managedMotion=false,
+  salaryAmount=2_000_000,
 }) => {
+  const pausedRef=useRef(paused); pausedRef.current=paused;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   // The board and its columns keep their CSS-pixel dimensions on window resize.
   const canvasSize = FIXED_BOARD_SIZE;
@@ -69,14 +88,22 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
         };
         animStatesRef.current.set(p.id, anim);
         prevPlayerPosRef.current.set(p.id, p.position);
-      } else if (prevPos !== undefined && prevPos !== p.position) {
+      } else if (!managedMotion && prevPos !== undefined && prevPos !== p.position) {
         anim.targetPos = p.position;
         anim.isMoving = true;
         wasAnyMovingRef.current = true;
         prevPlayerPosRef.current.set(p.id, p.position);
       }
     });
-  }, [players]);
+  }, [players,managedMotion]);
+
+  useEffect(()=>{
+    if(!movement)return;
+    const anim=animStatesRef.current.get(movement.playerId);
+    if(!anim)return;
+    Object.assign(anim,{currentPos:movement.from,targetPos:movement.to,isMoving:true,hopProgress:0,direction:movement.steps<0?-1:1,stepsRemaining:Math.abs(movement.steps),teleport:movement.teleport});
+    wasAnyMovingRef.current=true;
+  },[movement?.id]);
 
   // 绘制循环 (RequestAnimationFrame)
   useEffect(() => {
@@ -85,7 +112,11 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
     if (!canvas) return;
 
     const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) {
+      // Non-visual environments still complete the same ordered movement contract.
+      if(movement){const id=setTimeout(()=>onMovementComplete?.(),Math.max(1,Math.abs(movement.steps))*150);return ()=>clearTimeout(id);}
+      return;
+    }
 
     const boardWidth = canvasSize.width;
     const boardHeight = canvasSize.height;
@@ -98,8 +129,9 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
     let lastTime = performance.now();
 
     const render = (time: number) => {
-      const dt = Math.min(0.05, (time - lastTime) / 1000);
+      const dt = pausedRef.current ? 0 : Math.min(0.05, (time - lastTime) / 1000);
       lastTime = time;
+      visualTime += dt;
 
       ctx.save();
       ctx.scale(dpr, dpr);
@@ -128,14 +160,14 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
         boardHeight / 2,
         centerRect.w / 1.3
       );
-      grassGrad.addColorStop(0, '#22c55e');
-      grassGrad.addColorStop(0.5, '#16a34a');
-      grassGrad.addColorStop(1, '#15803d');
+      grassGrad.addColorStop(0, '#258965');
+      grassGrad.addColorStop(0.5, '#17674f');
+      grassGrad.addColorStop(1, '#104737');
       ctx.fillStyle = grassGrad;
       ctx.fillRect(centerRect.x, centerRect.y, centerRect.w, centerRect.h);
 
       // 中央微弱方格纹理
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.025)';
       ctx.lineWidth = 1;
       const gridSize = centerRect.w / 6;
       const gridHeight = centerRect.h / 6;
@@ -169,7 +201,7 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
 
         // 基础地块背景 (需求 5：地皮底色浅灰色)
         if (rect.side !== 'CORNER') {
-          ctx.fillStyle = isHovered ? '#cbd5e1' : '#f1f5f9';
+          ctx.fillStyle = isHovered ? '#fff6e3' : '#f4efe3';
         } else {
           ctx.fillStyle = isHovered ? '#1e293b' : '#0f172a';
         }
@@ -181,7 +213,7 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
         ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
 
         // 绘制地块内部属性（颜色条、明显小房子、地名、地价、角格）
-        drawTileContent(ctx, rect, tileDef, tileRuntime);
+        drawTileContent(ctx, rect, tileDef, tileRuntime,salaryAmount);
 
         // 如果处于抵押/赎回模式且该地块不可操作，加盖暗化遮罩
         if (isInteractionActive && !isHighlighted) {
@@ -253,30 +285,12 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
             centerX: drawX + drawW / 2,
             centerY: drawY + drawH / 2,
           };
-          drawTileContent(ctx, adjustedRect, tileDef, tileRuntime);
+          drawTileContent(ctx, adjustedRect, tileDef, tileRuntime,salaryAmount);
 
           // 4) 4 条边完整高亮边框 (3.5px)
           ctx.strokeStyle = isMortgage ? '#f59e0b' : '#0284c7';
           ctx.lineWidth = 3.5;
           ctx.strokeRect(drawX + 1.75, drawY + 1.75, drawW - 3.5, drawH - 3.5);
-
-          // 5) 状态徽章
-          ctx.fillStyle = isMortgage ? '#d97706' : '#0284c7';
-          const badgeW = 54;
-          const badgeH = 22;
-          ctx.beginPath();
-          if (typeof ctx.roundRect === 'function') {
-            ctx.roundRect(adjustedRect.centerX - badgeW / 2, adjustedRect.centerY - badgeH / 2, badgeW, badgeH, 6);
-          } else {
-            ctx.rect(adjustedRect.centerX - badgeW / 2, adjustedRect.centerY - badgeH / 2, badgeW, badgeH);
-          }
-          ctx.fill();
-
-          ctx.fillStyle = '#ffffff';
-          ctx.font = 'bold 11px sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(isMortgage ? '可抵押' : '可赎回', adjustedRect.centerX, adjustedRect.centerY);
 
           ctx.restore();
         }
@@ -300,13 +314,17 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
         }
       });
 
-      // 4. 需求 7：在土地边界外绘制玩家代表色的便利贴标签 (凸出在中央草坪侧，对齐图一)
+      // 4. Keep the owner stripe and badge inset, preserving the open central board.
       rects.forEach((rect) => {
         const tileRuntime = tiles[rect.id];
         if (tileRuntime?.ownerId) {
           const owner = players.find((p) => p.id === tileRuntime.ownerId);
           if (owner) {
-            drawOwnerStickyNote(ctx, rect, owner);
+            drawOwnershipMark(ctx, rect, owner,!!tileRuntime.isMortgaged);
+            if(highlightOwnerId===owner.id){
+              ctx.save();ctx.strokeStyle=owner.color;ctx.globalAlpha=.75;ctx.lineWidth=2;
+              ctx.strokeRect(rect.x+5,rect.y+5,rect.width-10,rect.height-10);ctx.restore();
+            }
           }
         }
       });
@@ -332,7 +350,7 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
 
     animFrameId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(animFrameId);
-  }, [canvasSize, tiles, players, currentPlayerId, hoveredTileId, selectedTileId, freeParkingPool, highlightTileIds, interactionMode, onMovementComplete]);
+  }, [canvasSize, tiles, players, currentPlayerId, hoveredTileId, selectedTileId, freeParkingPool, highlightTileIds, highlightOwnerId, interactionMode, onMovementComplete,movement?.id,salaryAmount]);
 
   // 鼠标点击地块
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -374,20 +392,19 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
   };
 
   return (
-    <div
-      className="w-full h-full min-h-0 relative select-none overflow-auto flex"
-    >
-      <div className="relative inline-flex items-center justify-center shrink-0 m-auto">
+    <BoardViewport overlay={children}>
         <canvas
           ref={canvasRef}
+          data-testid="board-canvas"
+          data-movement-from={movement?.from}
+          data-movement-to={movement?.to}
+          data-movement-steps={movement?.steps}
           onClick={handleCanvasClick}
           onMouseMove={handleMouseMove}
           onMouseLeave={() => setHoveredTileId(null)}
           className="rounded-2xl shadow-2xl shadow-blue-950/60 cursor-pointer border border-slate-800 transition-transform active:scale-[0.999] block"
         />
-        {children}
-      </div>
-    </div>
+    </BoardViewport>
   );
 };
 
@@ -398,7 +415,8 @@ function drawTileContent(
   ctx: CanvasRenderingContext2D,
   rect: ReturnType<typeof computeBoardLayout>[0],
   def: TileDefinition,
-  runtime: TileRuntimeState | undefined
+  runtime: TileRuntimeState | undefined,
+  salary=2_000_000
 ) {
   const { x, y, width: w, height: h, side } = rect;
 
@@ -410,12 +428,12 @@ function drawTileContent(
     drawTileContent(ctx, {
       ...rect, x: -h / 2, y: -w / 2, width: h, height: w,
       centerX: 0, centerY: 0, side: 'BOTTOM',
-    }, def, runtime);
+    }, def, runtime,salary);
     ctx.restore();
     return;
   }
 
-  if (drawBoardArtwork(ctx, def.type, x + 1, y + 1, w - 2, h - 2)) return;
+  if (drawBoardArtwork(ctx, def.type, x + 1, y + 1, w - 2, h - 2,formatCurrency(salary))) return;
 
   // Use a stable local coordinate system so names/prices fit at every board size.
   if (side !== 'CORNER' && Math.abs(h - 132) > 0.01) {
@@ -426,7 +444,7 @@ function drawTileContent(
     drawTileContent(ctx, {
       ...rect, x: 0, y: 0, width: w / scale, height: 132,
       centerX: w / scale / 2, centerY: 66,
-    }, def, runtime);
+    }, def, runtime,salary);
     ctx.restore();
     return;
   }
@@ -647,12 +665,11 @@ function drawTileFace(
   if (def.price) {
     ctx.fillStyle = '#1e3a8a';
     ctx.font = 'bold 17px sans-serif';
-    const priceStr = def.price >= 10_000 ? `${Math.round(def.price / 10_000)}` : `${def.price}`;
-    ctx.fillText(`$${priceStr}`, priceX, priceY);
+    ctx.fillText(formatCurrency(def.price), priceX, priceY);
   } else if (def.taxAmount) {
     ctx.fillStyle = '#b91c1c';
     ctx.font = 'bold 17px sans-serif';
-    ctx.fillText(`$${Math.round(def.taxAmount / 10_000)}`, priceX, priceY);
+    ctx.fillText(formatCurrency(def.taxAmount), priceX, priceY);
   }
 
   ctx.restore();
@@ -668,6 +685,8 @@ function drawSingleGreenHouse(
   w: number,
   h: number
 ) {
+  const frame=modelFrame('house','#16965e');
+  if(frame){ctx.drawImage(frame,cx-w*.85,cy-h*.8,w*1.7,h*1.6);return;}
   ctx.save();
   const roofH = h * 0.48;
   const bodyH = h * 0.52;
@@ -720,6 +739,8 @@ function drawSingleRedHotel(
   w: number,
   h: number
 ) {
+  const frame=modelFrame('hotel','#b93842');
+  if(frame){ctx.drawImage(frame,cx-w*.85,cy-h*.8,w*1.7,h*1.6);return;}
   ctx.save();
   const halfW = w / 2;
 
@@ -764,14 +785,17 @@ function drawHouses(
   count: number,
   vertical: boolean = false
 ) {
+  const matrix=ctx.getTransform();const key=matrix.e+':'+matrix.f+':'+bx+':'+by;let stage=buildingStages.get(key);if(!stage||stage.count!==count){stage={count,start:visualTime};buildingStages.set(key,stage);}
   if (count <= 0) return;
 
   ctx.save();
+  const progress=Math.min(1,(visualTime-stage.start)/.32);const scale=1-Math.pow(1-progress,3)+Math.sin(progress*Math.PI)*.08;
+  ctx.translate(bx+bw/2,by+bh/2);ctx.scale(Math.max(.01,scale),Math.max(.01,scale));ctx.translate(-bx-bw/2,-by-bh/2);
 
   if (count === 5) {
     // 5 栋：地标大厦 (对齐图二红色大厦，加大尺寸)
-    const hotelW = 18;
-    const hotelH = 22;
+    const hotelW = 36;
+    const hotelH = 45;
     drawSingleRedHotel(ctx, bx + bw / 2, by + bh / 2, hotelW, hotelH);
     ctx.restore();
     return;
@@ -779,8 +803,8 @@ function drawHouses(
 
   // 1 ~ 4 栋：明显的绿色立体小房子 (加大尺寸)
   const houseCount = Math.min(4, count);
-  const houseW = 16.5;
-  const houseH = 18;
+  const houseW = Math.min(22,vertical ? bw-4 : (bw-(houseCount-1)*2)/houseCount);
+  const houseH = Math.min(24,vertical ? (bh-(houseCount-1)*2)/houseCount : bh-4);
   const spacing = 2;
 
   if (!vertical) {
@@ -804,86 +828,16 @@ function drawHouses(
 }
 
 /**
- * 需求：便利贴加大一点，做成长方形，放在土地边界外 (草坪边缘，不写“玩”、“电”，对齐图一)
+ * 产权色线与内嵌铭牌：全部位于地块内，编号始终朝向屏幕
  */
-function drawOwnerStickyNote(
-  ctx: CanvasRenderingContext2D,
-  rect: ReturnType<typeof computeBoardLayout>[0],
-  owner: PlayerState
-) {
-  const { x, y, width: w, height: h, side } = rect;
-  ctx.save();
-
-  const isHoriz = side === 'BOTTOM' || side === 'TOP';
-  // 需求：便利贴做成长方形并加大一点 (水平边 36x20，垂直边 20x36，对齐图一红框)
-  const noteW = isHoriz ? 36 : 20;
-  const noteH = isHoriz ? 20 : 36;
-
-  let noteX = 0;
-  let noteY = 0;
-
-  // 放在土地边界外侧 (伸入中央草坪，绝不遮挡土地内部，对齐图一)
-  if (side === 'BOTTOM') {
-    // 底边地块的上边界是 y，便利贴位于土地边界外侧 (上方中央草坪)
-    noteX = x + (w - noteW) / 2;
-    noteY = y - noteH;
-  } else if (side === 'TOP') {
-    // 顶边地块的下边界是 y + h，便利贴位于土地边界外侧 (下方中央草坪)
-    noteX = x + (w - noteW) / 2;
-    noteY = y + h;
-  } else if (side === 'LEFT') {
-    // 左边地块的右边界是 x + w，便利贴位于土地边界外侧 (右方中央草坪)
-    noteX = x + w;
-    noteY = y + (h - noteH) / 2;
-  } else if (side === 'RIGHT') {
-    // 右边地块的左边界是 x，便利贴位于土地边界外侧 (左方中央草坪)
-    noteX = x - noteW;
-    noteY = y + (h - noteH) / 2;
-  }
-
-  // 1. 柔和深色阴影
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
-  ctx.shadowBlur = 6;
-  ctx.shadowOffsetX = 1;
-  ctx.shadowOffsetY = 1.5;
-
-  // 2. 长方形便利贴底色 (玩家代表色)
-  ctx.fillStyle = owner.color;
-  ctx.beginPath();
-  if (typeof ctx.roundRect === 'function') {
-    ctx.roundRect(noteX, noteY, noteW, noteH, 4);
-  } else {
-    ctx.rect(noteX, noteY, noteW, noteH);
-  }
-  ctx.fill();
-
-  ctx.shadowColor = 'transparent';
-  ctx.shadowBlur = 0;
-
-  // 3. 醒目白色边框
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 1.6;
-  ctx.stroke();
-
-  // 4. 书签圆孔徽章 (对齐图一)
-  const dotX = isHoriz ? noteX + 6 : noteX + noteW / 2;
-  const dotY = isHoriz ? noteY + noteH / 2 : noteY + 6;
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-  ctx.beginPath();
-  ctx.arc(dotX, dotY, 2.2, 0, Math.PI * 2);
-  ctx.fill();
-
-  // 5. 便利贴文字 (玩家编号纯数字，绝不写“玩”、“电”)
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 11px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const textX = isHoriz ? noteX + noteW / 2 + 3 : noteX + noteW / 2;
-  const textY = isHoriz ? noteY + noteH / 2 : noteY + noteH / 2 + 4;
-  const label = getPlayerShortBadge(owner);
-  ctx.fillText(label, textX, textY);
-
-  ctx.restore();
+function drawOwnershipMark(ctx:CanvasRenderingContext2D,rect:ReturnType<typeof computeBoardLayout>[number],owner:PlayerState,mortgaged:boolean){
+  const {strip,badge}=getOwnershipMarkLayout(rect);
+  ctx.save();ctx.globalAlpha=mortgaged?.4:1;ctx.fillStyle=owner.color;
+  ctx.fillRect(strip.x,strip.y,strip.width,strip.height);
+  ctx.fillStyle='#f6f0e2';ctx.strokeStyle=owner.color;ctx.lineWidth=.8;
+  ctx.beginPath();ctx.roundRect(badge.x,badge.y,badge.width,badge.height,3);ctx.fill();ctx.stroke();
+  ctx.fillStyle=owner.color;ctx.font='bold 10px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText('P'+getPlayerShortBadge(owner),badge.x+badge.width/2,badge.y+badge.height/2+.5);ctx.restore();
 }
 
 /**
@@ -935,8 +889,27 @@ function drawCornerTile(
   ctx.restore();
 }
 
+let knightTokenImage: HTMLImageElement | null = null;
+
+function getKnightTokenImage(): HTMLImageElement | null {
+  if (typeof window === 'undefined') return null;
+  if (!knightTokenImage) {
+    knightTokenImage = new Image();
+    try {
+      knightTokenImage.src = new URL('../assets/tokens/pawn_knight.png', import.meta.url).href;
+    } catch {
+      knightTokenImage.src = '/tokens/pawn_knight.png';
+    }
+  }
+  return knightTokenImage;
+}
+
+if (typeof window !== 'undefined') {
+  getKnightTokenImage();
+}
+
 /**
- * 需求 8：国际象棋马 (Knight) 形状的 3D 效果棋子标志物 (对齐图一)
+ * 需求 8：现代低多边形黑曜石几何雕塑战马 (Low-Poly Knight) 棋子标志物
  */
 function drawChessKnightToken(
   ctx: CanvasRenderingContext2D,
@@ -944,91 +917,99 @@ function drawChessKnightToken(
   y: number,
   color: string,
   label: string,
-  jumpOffset: number
+  jumpOffset: number,
+  sizeScale = 1
 ) {
+  const frame=modelFrame('knight',color);
+  // The model's ground projects to 89.43% of its transparent render, not the image bottom.
+  if(frame){ctx.save();ctx.globalAlpha=.22;ctx.fillStyle='#06131a';ctx.beginPath();ctx.ellipse(x,y,Math.max(4,13*sizeScale-jumpOffset*.12),4*sizeScale,0,0,Math.PI*2);ctx.fill();ctx.restore();ctx.drawImage(frame,x-27*sizeScale,y-jumpOffset-62*sizeScale*.8943257571,54*sizeScale,62*sizeScale);ctx.fillStyle='white';ctx.font='bold 10px sans-serif';ctx.textAlign='center';ctx.fillText(label,x,y-jumpOffset+10);return;}
   ctx.save();
+  ctx.translate(x,y);ctx.scale(sizeScale,sizeScale);x=0;y=0;jumpOffset/=sizeScale;
 
   // 1. 地面柔和椭圆阴影 (随跳跃高度动态收缩淡化)
-  const shadowScale = Math.max(0.4, 1 - jumpOffset / 28);
-  ctx.fillStyle = `rgba(0, 0, 0, ${0.45 * shadowScale})`;
+  const shadowScale = Math.max(0.35, 1 - jumpOffset / 28);
+  ctx.fillStyle = `rgba(0, 0, 0, ${0.5 * shadowScale})`;
   ctx.beginPath();
-  ctx.ellipse(x, y + 6, 12 * shadowScale, 6 * shadowScale, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, y + 6, 14 * shadowScale, 6.5 * shadowScale, 0, 0, Math.PI * 2);
   ctx.fill();
 
   // 2. 棋子实体 (跳跃位移)
   const tokenY = y - jumpOffset;
-  const s = 1.35; // 整体放大比例
 
+  // 3. 路线 A 核心：绘制玩家专属颜色的发光立体底托
   ctx.save();
-  ctx.translate(x, tokenY);
-  ctx.scale(s, s);
+  ctx.translate(x, tokenY + 3);
 
-  // 底座厚度椭圆 (暗部阴影)
-  ctx.fillStyle = '#0f172a';
+  // 底部霓虹光晕 (带当前行动玩家专属高饱和颜色)
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 9;
+  ctx.fillStyle = color;
   ctx.beginPath();
-  ctx.ellipse(0, 5, 10, 4.5, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 0, 15, 6.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.shadowBlur = 0; // 重置阴影
+
+  // 底托立体金属暗面
+  ctx.fillStyle = '#090d16';
+  ctx.beginPath();
+  ctx.ellipse(0, 2, 13, 5.5, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // 底座上层椭圆 (玩家专属颜色渐变)
-  const baseGrad = ctx.createLinearGradient(-10, 0, 10, 5);
+  // 底托表面微渐变
+  const baseGrad = ctx.createLinearGradient(-12, -3, 12, 3);
   baseGrad.addColorStop(0, '#ffffff');
   baseGrad.addColorStop(0.25, color);
-  baseGrad.addColorStop(0.75, color);
-  baseGrad.addColorStop(1, '#000000');
+  baseGrad.addColorStop(1, '#05070a');
   ctx.fillStyle = baseGrad;
   ctx.beginPath();
-  ctx.ellipse(0, 3, 9.5, 4, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 0, 12, 5, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
-  ctx.lineWidth = 0.8;
-  ctx.stroke();
-
-  // 国际象棋马身与马头 (Knight 3D 轮廓，对齐图一)
-  ctx.beginPath();
-  ctx.moveTo(4, 2);
-  ctx.bezierCurveTo(6, -4, 4, -10, 2, -15);
-  ctx.lineTo(3, -19);
-  ctx.lineTo(0.5, -16.5);
-  ctx.bezierCurveTo(-1.5, -16.5, -6, -14, -8, -12);
-  ctx.lineTo(-8.5, -9);
-  ctx.lineTo(-6.5, -8);
-  ctx.bezierCurveTo(-4.5, -7, -3.5, -5, -3, -1);
-  ctx.bezierCurveTo(-3, 1, -4, 2, -5, 2.5);
-  ctx.closePath();
-
-  // 马身 3D 渐变高光着色
-  const bodyGrad = ctx.createLinearGradient(-8, -18, 6, 2);
-  bodyGrad.addColorStop(0, '#ffffff');
-  bodyGrad.addColorStop(0.25, color);
-  bodyGrad.addColorStop(0.75, color);
-  bodyGrad.addColorStop(1, '#0f172a');
-  ctx.fillStyle = bodyGrad;
-  ctx.fill();
-
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 1.1;
-  ctx.stroke();
-
-  // 马眼睛高光
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath();
-  ctx.arc(-3.5, -12, 1.1, 0, Math.PI * 2);
-  ctx.fill();
-
-  // 玩家首字符刻印在底座
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 7px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(label, 0, -2);
 
   ctx.restore();
+
+  // 4. 绘制硬朗几何多面体黑曜石战马贴图
+  const img = getKnightTokenImage();
+  if (img && img.complete && img.naturalWidth > 0) {
+    const renderWidth = 38;
+    const renderHeight = 42;
+
+    ctx.drawImage(
+      img,
+      x - renderWidth / 2,
+      tokenY - renderHeight + 6,
+      renderWidth,
+      renderHeight
+    );
+  } else {
+    // 降级兜底：深色低多边形剪影
+    ctx.save();
+    ctx.translate(x, tokenY);
+    ctx.scale(1.2, 1.2);
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.moveTo(3, 2);
+    ctx.lineTo(2, -15);
+    ctx.lineTo(-7, -10);
+    ctx.lineTo(-5, 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 5. 玩家数字编号 (在发光底盘中央微雕印刻)
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 8px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, x, tokenY + 2);
+
   ctx.restore();
 }
 
 /**
  * 更新与渲染所有玩家跳跃动画与 3D 国际象棋马棋子
  */
+
 function updateAndDrawTokens(
   ctx: CanvasRenderingContext2D,
   rects: ReturnType<typeof computeBoardLayout>,
@@ -1047,14 +1028,15 @@ function updateAndDrawTokens(
 
     if (anim.isMoving) {
       anyMoving = true;
-      const speed = 4.5;
+      const speed = 6.7;
       anim.hopProgress += dt * speed;
 
       if (anim.hopProgress >= 1) {
         soundFx.playHop();
         anim.hopProgress = 0;
-        anim.currentPos = (anim.currentPos + 1) % 40;
-        if (anim.currentPos === anim.targetPos) {
+        anim.currentPos = anim.teleport?anim.targetPos:(anim.currentPos+(anim.direction??1)+40)%40;
+        if(anim.stepsRemaining!==undefined)anim.stepsRemaining--;
+        if (anim.stepsRemaining===0 || (anim.stepsRemaining===undefined&&anim.currentPos === anim.targetPos)) {
           anim.isMoving = false;
         }
       }
@@ -1081,13 +1063,12 @@ function updateAndDrawTokens(
     const anim = animStates.get(p.id);
     if (!anim) return;
 
-    const fromTile = rects[Math.floor(anim.currentPos)];
-    const toTile = rects[(Math.floor(anim.currentPos) + 1) % 40];
-
     const currentTileId = Math.floor(anim.currentPos);
     const occupants = tilePlayersMap.get(currentTileId) || [];
     const indexInTile = occupants.indexOf(p.id);
-    const { dx, dy } = getTokenOffset(indexInTile, occupants.length, 14);
+    const fromTile=getTokenPlacement(rects[currentTileId],indexInTile,occupants.length);
+    const next=anim.teleport?anim.targetPos:(currentTileId+(anim.direction??1)+40)%40;
+    const toTile=getTokenPlacement(rects[next],indexInTile,occupants.length);
 
     let drawX: number;
     let drawY: number;
@@ -1095,16 +1076,16 @@ function updateAndDrawTokens(
 
     if (anim.isMoving) {
       const t = anim.hopProgress;
-      drawX = fromTile.centerX + (toTile.centerX - fromTile.centerX) * t + dx;
-      drawY = fromTile.centerY + (toTile.centerY - fromTile.centerY) * t + dy;
+      drawX = fromTile.x + (toTile.x - fromTile.x) * t;
+      drawY = fromTile.y + (toTile.y - fromTile.y) * t;
       const maxJump = 24;
       jumpOffset = 4 * maxJump * t * (1 - t);
     } else {
-      drawX = fromTile.centerX + dx;
-      drawY = fromTile.centerY + dy;
+      drawX = fromTile.x;
+      drawY = fromTile.y;
     }
 
     // 绘制 3D 国际象棋马形状 (使用纯数字编号，绝不写“玩”、“电”)
-    drawChessKnightToken(ctx, drawX, drawY, p.color, getPlayerShortBadge(p), jumpOffset);
+    drawChessKnightToken(ctx, drawX, drawY, p.color, getPlayerShortBadge(p), jumpOffset,fromTile.scale);
   });
 }

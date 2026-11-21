@@ -34,6 +34,7 @@ export const DebtActions: React.FC<{
       </div>
       {!mortgage?.success && <div className="text-[10px] text-amber-300 leading-tight">{mortgage?.message}</div>}
     </> : <div className="text-center text-slate-400">无可变现地产</div>}
+    {mortgage?.success&&<div className="text-[10px] text-slate-300">整体抵押可得 {formatCurrency(Number(mortgage.data?.mortgageValue??0))} · 建筑保留并冻结</div>}
     <button onClick={onResolve} disabled={disabled || balance < 0}
       className="py-1 rounded-lg bg-emerald-600 text-white font-bold disabled:bg-slate-800 disabled:text-slate-500">偿还债务</button>
   </div>;

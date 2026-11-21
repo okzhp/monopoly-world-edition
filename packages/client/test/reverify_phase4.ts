@@ -192,10 +192,10 @@ function toActions(engine: MonopolyEngine) {
   });
   engine.acceptTrade('p2');
   const p2AssetAfter = engine.calculateTotalAsset(p2);
-  // p2 花 100,000 现金 + 获得净权益 300,000（600,000-300,000）
-  console.log(`  [E] p2 资产: ${p2AssetBefore} -> ${p2AssetAfter}（差 ${p2AssetAfter - p2AssetBefore}，应为 +200,000）`);
-  assert.strictEqual(p2AssetAfter - p2AssetBefore, 200_000);
-  console.log('  [E] ✅ 抵押地契过户后净资产按净权益正确计算');
+  // p2 花 100,000 现金；开罗当前已处于抵押状态（抵押值已由 p1 折现为现金），p2 获得已抵押地块可折现抵押价值为 0，资产变动为 -100,000
+  console.log(`  [E] p2 资产: ${p2AssetBefore} -> ${p2AssetAfter}（差 ${p2AssetAfter - p2AssetBefore}，应为 -100,000）`);
+  assert.strictEqual(p2AssetAfter - p2AssetBefore, -100_000);
+  console.log('  [E] ✅ 抵押地契过户后净资产（现金+抵押价格）正确计算');
 }
 
 // ============================================================

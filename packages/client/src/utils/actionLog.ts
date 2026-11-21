@@ -1,6 +1,19 @@
 import { GameEvent, PlayerState, getTile } from '@monopoly/core';
 import { formatCurrency, getPlayerShortBadge } from './boardLayout.js';
 
+/** Count the readable body, excluding player labels, money, spaces and punctuation. */
+export function getPopupDuration(text: string, players: readonly PlayerState[] = []): number {
+  let body = text;
+  for (const player of [...players].sort((a, b) => b.name.length - a.name.length)) {
+    if (player.name) body = body.split(player.name).join('');
+  }
+  body = body.replace(/P\d+(?:[（(](?:人类|AI)[）)])?/gi, '')
+    .replace(/(?:\$|￥|¥)\s*[+-]?\d[\d,]*(?:\.\d+)?/g, '')
+    .replace(/[\p{P}\p{S}\p{M}\p{Cf}\s]/gu, '');
+  const length = Array.from(body).length;
+  return length <= 10 ? 700 : length <= 15 ? 1200 : length <= 20 ? 1500 : 2000;
+}
+
 /** Engine log messages contain integer currency, including values below 10000.
  * Structured monetary fields distinguish money from dice, rounds and houses. */
 export function formatEventLogMessage(event: GameEvent, players: readonly PlayerState[] = []): string {
@@ -28,7 +41,7 @@ export function formatEventLogMessage(event: GameEvent, players: readonly Player
     if (/^\s*(?:栋|轮|回合|点|座|级|%)/.test(following)) return raw;
     if (/(?:玩家|电脑|P)\s*$/.test(preceding) || /房屋[：:]\s*$/.test(preceding)) return raw;
     if (amount === 0 && !raw.startsWith('$') && !/(?:现金|资金|债务|金额|余额|价格|租金|获利)[：:]?\s*$/.test(preceding)) return raw;
-    return values.has(amount) || Math.abs(amount) >= 10000 || raw.startsWith('$') ? formatCurrency(amount) : raw;
+    return values.has(amount) || Math.abs(amount) >= 1000 || raw.startsWith('$') ? formatCurrency(amount) : raw;
   });
 }
 
@@ -45,11 +58,11 @@ export function formatPopupEvent(event: GameEvent, players: readonly PlayerState
   switch (event.type) {
     case 'DICE_ROLLED': {
       const roll = data.roll as { die1: number; die2: number; total: number; isDoubles: boolean };
-      return `${actor} 掷出 ${roll.die1} + ${roll.die2} = ${roll.total}${roll.isDoubles ? '（双数）' : ''}`;
+      return `${actor} ${roll.isDoubles ? '掷出双数' : '掷出'} ${roll.die1} + ${roll.die2} = ${roll.total}`;
     }
     case 'HOUSE_BUILT': {
       const subject = data.teammateLanding ? `${actor} 为队友 ${badge(data.ownerId)} 的` : `${actor} 的`;
-      return `${subject}${tile}${data.cost === 0 ? '免费' : ''}加盖 → ${data.isHotel ? '地标大厦' : `${data.houses} 栋房屋`}`;
+      return `${subject} ${tile} 建筑+1${data.isHotel ? '（地标大厦）' : ''}`;
     }
     case 'PROPERTY_BOUGHT': return data.success ? `${actor} 买下${tile} ${money(data.price)}` : `${actor} 现金不足，无法购买${tile}`;
     case 'PROPERTY_PASSED': return `${actor}放弃购买${tile}`;

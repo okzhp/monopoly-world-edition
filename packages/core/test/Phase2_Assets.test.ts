@@ -173,7 +173,7 @@ runTest('均匀拆除变卖房屋并折现 50% 回收资金', () => {
 // ========================================================
 // 3. 地产抵押与解抵押机制 (Mortgage & Unmortgage)
 // ========================================================
-runTest('城市地产若有房屋存在则禁止抵押', () => {
+runTest('城市地产带建筑可整体抵押并冻结建筑', () => {
   const engine = new MonopolyEngine([
     { id: 'p1', name: '阿尔法' },
     { id: 'p2', name: '贝塔' },
@@ -188,10 +188,13 @@ runTest('城市地产若有房屋存在则禁止抵押', () => {
   // 开罗建了 1 栋房，格但斯克为 0 栋
   engine.buildHouse(1);
 
-  // 此时尝试抵押格但斯克(3) -> 必须被拒绝（色组内必须先拆光所有房子）
+  // Same-group buildings no longer prevent whole-property collateral.
   const check = engine.canMortgageProperty('p1', 3);
-  assert.strictEqual(check.success, false);
-  assert.match(check.message, /存在建有房屋或大厦的地块/);
+  assert.strictEqual(check.success, true);
+  assert.strictEqual(engine.mortgageProperty(1).success,true);
+  assert.strictEqual(engine.getTileRuntime(1).houses,1);
+  assert.strictEqual(engine.getTileRuntime(1).mortgagePrincipal,550_000);
+  assert.strictEqual(engine.canSellHouse('p1',1).success,false);
 });
 
 runTest('无建筑地产正常抵押折现 50%，抵押后免收租金且取消同色组翻倍', () => {

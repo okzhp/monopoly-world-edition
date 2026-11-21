@@ -13,6 +13,8 @@ interface GameHeaderProps {
   onOpenSetup: () => void;
   onToggleLogs: () => void;
   showLogs: boolean;
+  isPaused?: boolean;
+  onTogglePause?: () => void;
 }
 
 export const GameHeader: React.FC<GameHeaderProps> = ({
@@ -25,6 +27,8 @@ export const GameHeader: React.FC<GameHeaderProps> = ({
   onOpenSetup,
   onToggleLogs,
   showLogs,
+  isPaused = false,
+  onTogglePause,
 }) => {
   const [soundEnabled, setSoundEnabled] = React.useState<boolean>(soundFx.enabled);
 
@@ -101,6 +105,23 @@ export const GameHeader: React.FC<GameHeaderProps> = ({
         >
           {soundEnabled ? '🔊' : '🔇'}
         </button>
+
+        {/* 本地模式暂停 / 继续按钮 */}
+        {onTogglePause && (
+          <button
+            type="button"
+            onClick={onTogglePause}
+            aria-label={isPaused ? '继续游戏' : '暂停游戏'}
+            className={`px-2.5 py-1.5 rounded-lg font-bold border transition text-[11px] flex items-center gap-1.5 ${
+              isPaused
+                ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md animate-pulse'
+                : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300'
+            }`}
+          >
+            <span>{isPaused ? '▶️' : '⏸️'}</span>
+            <span>{isPaused ? '继续' : '暂停'}</span>
+          </button>
+        )}
 
         {/* 历史日志切换 */}
         <button

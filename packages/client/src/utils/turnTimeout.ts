@@ -46,6 +46,10 @@ export class ThinkingClock {
   private previousTime: number | null = null;
   private wasPaused = true;
 
+  reset(context: DecisionContext, seconds: number): void {
+    if (seconds > 0) this.budgets.set(context.key, seconds * 1000);
+  }
+
   sample(context: DecisionContext | null, seconds: number, now: number, paused: boolean): number | null {
     if (this.previousTime !== null && this.previousKey && !this.wasPaused) {
       const remaining = this.budgets.get(this.previousKey);

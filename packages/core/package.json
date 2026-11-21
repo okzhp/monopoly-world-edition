@@ -9,7 +9,7 @@
     "build": "tsc",
     "pretest": "npm run build",
     "presimulate": "npm run build",
-    "test": "node --experimental-strip-types test/MonopolyEngine.test.ts && node --experimental-strip-types test/Phase2_Assets.test.ts && node --experimental-strip-types test/Phase2_5_Regression.test.ts && node --experimental-strip-types test/Phase4_Trading.test.ts && node --experimental-strip-types test/ReviewRegression.test.ts && node --experimental-strip-types test/TeamMode.test.ts",
+    "test": "node --experimental-strip-types test/MonopolyEngine.test.ts && node --experimental-strip-types test/Phase2_Assets.test.ts && node --experimental-strip-types test/Phase2_5_Regression.test.ts && node --experimental-strip-types test/Phase4_Trading.test.ts && node --experimental-strip-types test/ReviewRegression.test.ts && node --experimental-strip-types test/TeamMode.test.ts && node --experimental-strip-types test/StrategyBalance.test.ts && node --experimental-strip-types test/MortgageV063.test.ts",
     "simulate": "node --experimental-strip-types test/simulate.ts",
     "typecheck": "tsc --noEmit"
   },

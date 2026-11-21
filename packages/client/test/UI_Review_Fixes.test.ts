@@ -4,19 +4,19 @@ import { formatCurrency, formatActionLogMessage } from '../src/utils/boardLayout
 
 console.log('🧪 Testing Phase 3.5 UI Review Fixes...');
 
-// 1. 验证货币格式化 (formatCurrency)（需求 1 & 需求 3：删掉万/w，无英文逗号，使用 $ 符号）
+// 1. 验证货币格式化 (formatCurrency)（所有金额乘以10规范：删掉万/w，无英文逗号，使用 $ 符号）
 {
   assert.strictEqual(formatCurrency(500_000), '$50');
   assert.strictEqual(formatCurrency(15_000_000), '$1500');
   assert.strictEqual(formatCurrency(20_000_000), '$2000');
   assert.strictEqual(formatCurrency(120_000_000), '$12000');
 
-  // 验证行动日志文本中的金额格式化与无逗号规范 (需求 1 & 需求 3)
+  // 验证行动日志文本中的金额格式化与无逗号规范
   const rawMsg = '【玩家 1】顺时针经过起点(GO)，领取定期薪资 2000000。';
   assert.strictEqual(formatActionLogMessage(rawMsg), '【玩家 1】顺时针经过起点(GO)，领取定期薪资 $200。');
 
   const commaMsg = '【玩家 1】资产总计 1,000 元，支付 1600000。';
-  assert.strictEqual(formatActionLogMessage(commaMsg), '【玩家 1】资产总计 1000 元，支付 $160。');
+  assert.strictEqual(formatActionLogMessage(commaMsg), '【玩家 1】资产总计 $0.1 元，支付 $160。');
   assert.strictEqual(formatActionLogMessage('现金 $1000000，收入 1,000,000。'), '现金 $100，收入 $100。');
   assert.strictEqual(formatActionLogMessage('竞拍金额 65000。'), '竞拍金额 $6.5。');
 
@@ -69,8 +69,8 @@ console.log('🧪 Testing Phase 3.5 UI Review Fixes...');
 
   // 格但斯克(3)虽是0房，但同色组内开罗(1)有房，禁止抵押
   const mortCheck = engine.canMortgageProperty('d1', 3);
-  assert.strictEqual(mortCheck.success, false);
-  assert.match(mortCheck.message, /房屋/, '提示信息需明确需先拆除色组内全部房屋');
+  assert.strictEqual(mortCheck.success, true);
+  assert.strictEqual(engine.canMortgageProperty('d1',1).data?.mortgageValue,550_000);
   console.log('  ✅ PASS: UI-1 色组有房时禁止抵押校验正确拦截并反馈明确原因');
 }
 

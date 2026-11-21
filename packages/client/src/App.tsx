@@ -1,3 +1,4 @@
+import {EventPresentationQueue,type VisualMovement} from './animations/EventPresentationQueue.js';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   MonopolyEngine,
@@ -6,8 +7,13 @@ import {
   GameConfig,
   PlayerState,
   getTile,
+  calculateMortgageValue,
+  CardDeckType,
 } from '@monopoly/core';
 import { BoardCanvas } from './components/BoardCanvas.js';
+import { PresentationSettings } from './components/PresentationSettings.js';
+import { LandscapeGuard } from './components/LandscapeGuard.js';
+import { MOBILE_ADAPTATION_ENABLED } from './utils/presentation.js';
 import { DiceView } from './components/DiceView.js';
 import { PlayerCard } from './components/PlayerCard.js';
 import { BuyDecisionModal } from './components/BuyDecisionModal.js';
@@ -16,6 +22,7 @@ import { DebtActions } from './components/DebtActions.js';
 import { PropertyModal } from './components/PropertyModal.js';
 import { MortgageConfirmModal } from './components/MortgageConfirmModal.js';
 import { TradeModal } from './components/TradeModal.js';
+import { CardsModal } from './components/CardsModal.js';
 import { GameHeader } from './components/GameHeader.js';
 import { EventLog } from './components/EventLog.js';
 import { GameSetupModal } from './components/GameSetupModal.js';
@@ -24,8 +31,8 @@ import { LocalAIAgent } from './ai/LocalAI.js';
 import { PlayerSetupConfig, GameSpeed } from './types/client.js';
 import { soundFx } from './utils/audio.js';
 import { formatCurrency, getPlayerShortBadge } from './utils/boardLayout.js';
-import { formatPopupEvent } from './utils/actionLog.js';
-import { ThinkingClock, getDecisionContext, executeTimeout } from './utils/turnTimeout.js';
+import { formatPopupEvent, getPopupDuration } from './utils/actionLog.js';
+import { ThinkingClock, getDecisionContext } from './utils/turnTimeout.js';
 
 const INITIAL_PLAYERS: PlayerSetupConfig[] = [
   { id: 'p1', name: '玩家 1 (人类)', isAI: false, color: '#ef4444' },
@@ -49,11 +56,13 @@ export const App: React.FC = () => {
   const [snapshot, setSnapshot] = useState<GameStateSnapshot>(() => engine.getSnapshot());
   const [events, setEvents] = useState<GameEvent[]>(() => [...engine.getEventHistory()]);
   const [selectedTileId, setSelectedTileId] = useState<number | null>(null);
+  const [highlightOwnerId,setHighlightOwnerId]=useState<string|null>(null);
   const [interactionMode, setInteractionMode] = useState<'MORTGAGE' | 'UNMORTGAGE' | null>(null);
   const [confirmMortgage, setConfirmMortgage] = useState<{
     tileId: number;
     mode: 'MORTGAGE' | 'UNMORTGAGE';
   } | null>(null);
+  const [mobilePlayer, setMobilePlayer] = useState<string | null>(null);
   const [showLogs, setShowLogs] = useState<boolean>(false);
   const [showSetup, setShowSetup] = useState<boolean>(false);
   const [showTradeModal, setShowTradeModal] = useState<boolean>(false);
@@ -63,14 +72,16 @@ export const App: React.FC = () => {
   const [speed, setSpeed] = useState<GameSpeed>(1.0);
   const [toast, setToast] = useState<{ message: string; type: 'error' | 'info' | 'success' } | null>(null);
 
-  // 需求 1：行动日志弹窗 (标题原位置，2 秒内淡出)
-  const [actionPopup, setActionPopup] = useState<{ icon: string; text: string; key: number } | null>(null);
+  // Notices share their reading duration with the ordered presentation queue.
+  const [actionPopup, setActionPopup] = useState<{ icon: string; text: string; key: number; durationMs: number } | null>(null);
   const actionPopupTimerRef = useRef<NodeJS.Timeout | null>(null);
   const actionPopupKeyRef = useRef(0);
 
   // 需求 2：玩家棋子移动中状态守卫 (移动动画结束后方可展示购买弹窗)
   const [isTokenMoving, setIsTokenMoving] = useState<boolean>(false);
   const isTokenMovingRef = useRef<boolean>(false);
+  const presentationRef=useRef<EventPresentationQueue|null>(null);
+  const [visualMovement,setVisualMovement]=useState<VisualMovement|null>(null);
   useEffect(() => {
     isTokenMovingRef.current = isTokenMoving;
   }, [isTokenMoving]);
@@ -78,15 +89,16 @@ export const App: React.FC = () => {
   // 棋子移动过程中的落点结算事件暂存
   const pendingLandingEventRef = useRef<{ icon: string; text: string } | null>(null);
 
-  const triggerActionPopup = useCallback((icon: string, text: string) => {
+  const triggerActionPopup = useCallback((icon: string, text: string, managed=false, durationMs=getPopupDuration(text)) => {
     if (actionPopupTimerRef.current) {
       clearTimeout(actionPopupTimerRef.current);
       actionPopupTimerRef.current = null;
     }
-    setActionPopup({ icon, text, key: ++actionPopupKeyRef.current });
+    setActionPopup({ icon, text, durationMs, key: ++actionPopupKeyRef.current });
+    if(managed)return;
     actionPopupTimerRef.current = setTimeout(() => {
       setActionPopup(null);
-    }, 2000);
+    }, durationMs);
   }, []);
 
   const showToast = useCallback((message: string, type: 'error' | 'info' | 'success' = 'error') => {
@@ -100,14 +112,20 @@ export const App: React.FC = () => {
   const isDiceRollingRef = useRef(false);
   const diceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [countdown, setCountdown] = useState<{ actorId: string; seconds: number } | null>(null);
+  const [isGamePaused, setIsGamePaused] = useState(false);
+  const [portraitGuard,setPortraitGuard]=useState(false);
+  const [cardModalDeck, setCardModalDeck] = useState<CardDeckType | null>(null);
   const pauseClockRef = useRef(false);
-  pauseClockRef.current = showSetup;
+  pauseClockRef.current = showSetup || isGamePaused || portraitGuard;
   const aiTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const [managedPlayerIds, setManagedPlayerIds] = useState<Set<string>>(() => new Set(engine.getAllPlayers().filter(p => p.isAI).map(p => p.id)));
+  const managedPlayerIdsRef = useRef(new Set(managedPlayerIds));
+  const clockActivityRef = useRef(0);
+  const [localHumanPlayerId, setLocalHumanPlayerId] = useState<string | null>(() => engine.getAllPlayers().find(p => !p.isAI)?.id ?? null);
 
   // 绑定引擎事件与状态同步
   const syncSnapshot = useCallback(() => {
-    setSnapshot(engine.getSnapshot());
-    setEvents([...engine.getEventHistory()]);
+    if(!presentationRef.current?.busy){setSnapshot(engine.getSnapshot());setEvents([...engine.getEventHistory()]);}
   }, [engine]);
 
   // 行动日志弹窗图标映射
@@ -137,105 +155,88 @@ export const App: React.FC = () => {
   };
 
   useEffect(() => {
-    const unsub = engine.on((ev) => {
-      setEvents((prev) => [...prev, ev]);
-      setSnapshot(engine.getSnapshot());
-
-      const popupText = formatPopupEvent(ev, engine.getAllPlayers());
-
-      // 自动播放对应音效
-      if (ev.type === 'PROPERTY_BOUGHT') soundFx.playBuy();
-      else if (
-        ev.type === 'RENT_PAID' ||
-        ev.type === 'PASS_GO' ||
-        ev.type === 'FREE_PARKING_COLLECTED' ||
-        ev.type === 'TRADE_ACCEPTED'
-      ) {
-        soundFx.playCash();
-      } else if (ev.type === 'SENT_TO_JAIL') {
-        soundFx.playJail();
-      }
-
-      // 需求 1：触发顶部 2 秒行动弹窗与动画时序联动
-      if (ev.type === 'DICE_ROLLED') {
-        triggerActionPopup('🎲', popupText);
-        pendingLandingEventRef.current = null;
-      } else if (ev.type === 'PLAYER_MOVE') {
-        isTokenMovingRef.current = true;
-        setIsTokenMoving(true);
-      } else if (
-        ev.type === 'RENT_PAID' ||
-        ev.type === 'TAX_PAID' ||
-        ev.type === 'HOUSE_BUILT' ||
-        ev.type === 'CARD_DRAWN' ||
-        ev.type === 'SENT_TO_JAIL' ||
-        ev.type === 'FREE_PARKING_COLLECTED' ||
-        ev.type === 'PASS_GO'
-      ) {
-        if (isTokenMovingRef.current) {
-          pendingLandingEventRef.current = { icon: getEventIcon(ev.type), text: popupText };
-        } else {
-          triggerActionPopup(getEventIcon(ev.type), popupText);
-        }
-      } else if (
-        ev.type === 'PROPERTY_BOUGHT' ||
-        ev.type === 'PROPERTY_PASSED' ||
-        ev.type === 'PROPERTY_MORTGAGED' ||
-        ev.type === 'PROPERTY_UNMORTGAGED' ||
-        ev.type === 'HOUSE_SOLD' ||
-        ev.type === 'OUT_OF_JAIL' ||
-        ev.type === 'AUCTION_BID' ||
-        ev.type === 'AUCTION_CONCLUDED' ||
-        ev.type === 'TRADE_ACCEPTED' ||
-        ev.type === 'TRADE_REJECTED' ||
-        ev.type === 'BANKRUPT'
-      ) {
-        triggerActionPopup(getEventIcon(ev.type), popupText);
+    const queue=new EventPresentationQueue(engine.getSnapshot(),{
+      paused:()=>pauseClockRef.current,
+      busy:value=>{isTokenMovingRef.current=value;setIsTokenMoving(value);},
+      idle:()=>{setVisualMovement(null);setActionPopup(null);setSnapshot(engine.getSnapshot());},
+      frame:frame=>{
+        const ev=frame.event;
+        setSnapshot(frame.snapshot);setVisualMovement(frame.movement??null);
+        setEvents(previous=>previous.some(e=>e.seq===ev.seq)?previous:[...previous,ev]);
+        if(frame.notice)triggerActionPopup(getEventIcon(ev.type),formatPopupEvent(ev,frame.snapshot.players),true,frame.durationMs);
+        else setActionPopup(null);
+        if(ev.type==='HOUSE_BUILT')soundFx.playBuild();
+        else if(ev.type==='CARD_DRAWN')soundFx.playPaper();
+        else if(ev.type==='PROPERTY_BOUGHT')soundFx.playBuy();
+        else if(['RENT_PAID','PASS_GO','FREE_PARKING_COLLECTED','TRADE_ACCEPTED'].includes(ev.type))soundFx.playCash();
+        else if(ev.type==='SENT_TO_JAIL'&&frame.notice)soundFx.playJail();
       }
     });
-
-    return () => unsub();
-  }, [engine, triggerActionPopup]);
-
-  // 棋子移动跳跃完成回调
-  const handleMovementComplete = useCallback(() => {
-    isTokenMovingRef.current = false;
-    setIsTokenMoving(false);
-    if (pendingLandingEventRef.current) {
-      triggerActionPopup(pendingLandingEventRef.current.icon, pendingLandingEventRef.current.text);
-      pendingLandingEventRef.current = null;
-    }
-  }, [triggerActionPopup]);
+    presentationRef.current=queue;
+    const unsub=engine.on(ev=>{
+      const valid=['DICE_ROLLED','PROPERTY_PASSED','HOUSE_BUILT','HOUSE_SOLD','PROPERTY_MORTGAGED','PROPERTY_UNMORTGAGED','OUT_OF_JAIL','AUCTION_BID','AUCTION_PASS','TRADE_PROPOSED','TRADE_ACCEPTED','TRADE_REJECTED','TRADE_COUNTERED','TRADE_CANCELLED','DEBT_RESOLVED'];
+      if(valid.includes(ev.type)||(ev.type==='PROPERTY_BOUGHT'&&ev.data?.success===true))clockActivityRef.current++;
+      queue.enqueue(ev,engine.getSnapshot());
+    });
+    return ()=>{unsub();queue.dispose();if(presentationRef.current===queue)presentationRef.current=null;};
+  },[engine,triggerActionPopup]);
+  const handleMovementComplete=useCallback(()=>{
+    if(visualMovement)presentationRef.current?.completeMovement(visualMovement.id);
+  },[visualMovement]);
 
   // Human, AI and timeout rolls share one animation and one engine commit.
   const beginDiceRoll = useCallback(() => {
     if (isDiceRollingRef.current || isTokenMovingRef.current || engine.isGameOver()) return;
+    // The doubles button finishes the bonus-roll transition and rolls in one click.
+    if (engine.getTurnPhase() === 'ACTIONS_ALLOWED' && engine.getSnapshot().mustRollAgain) engine.endTurn();
     if (engine.getTurnPhase() !== 'TURN_START') return;
     isDiceRollingRef.current = true;
     setIsDiceRolling(true);
     soundFx.playDiceRoll();
-    diceTimerRef.current = setTimeout(() => {
+    let remaining = 700, previous = Date.now();
+    const finishRoll = () => {
+      const now = Date.now();
+      if (!pauseClockRef.current) remaining -= now - previous;
+      previous = now;
+      if (remaining > 0) { diceTimerRef.current = setTimeout(finishRoll, Math.min(50, remaining)); return; }
       try { engine.rollDice(); syncSnapshot(); }
       catch (error) { showToast(error instanceof Error ? error.message : '掷骰失败'); }
       finally { isDiceRollingRef.current = false; setIsDiceRolling(false); }
-    }, 700);
+    };
+    diceTimerRef.current = setTimeout(finishRoll, 50);
   }, [engine, syncSnapshot, showToast]);
+
+  const executeAutomaticStep = useCallback(() => {
+    const context = getDecisionContext(engine);
+    if (!context || !managedPlayerIdsRef.current.has(context.actorId)) return;
+    const player = engine.getCurrentPlayer();
+    const jailAction = player.inJail && (player.getOutOfJailCards > 0 ||
+      (player.jailTurns >= 2 && player.cash >= engine.config.bailCost));
+    if (context.kind === 'TURN' && engine.getTurnPhase() === 'TURN_START' && !jailAction) beginDiceRoll();
+    else LocalAIAgent.executeStep(engine, managedPlayerIdsRef.current);
+    syncSnapshot();
+  }, [engine, beginDiceRoll, syncSnapshot]);
 
   useEffect(() => () => {
     if (diceTimerRef.current) clearTimeout(diceTimerRef.current);
     if (actionPopupTimerRef.current) clearTimeout(actionPopupTimerRef.current);
   }, [engine]);
 
-  // One thinking clock for local humans, hot-seat and AI. Asset operations do
-  // not reset a turn's budget; nested decisions suspend the parent's budget.
+  // Successful actions restart the active decision's thinking time.
   useEffect(() => {
     const clock = new ThinkingClock();
     let notifiedTurnKey: string | null = null;
     const notifiedActors = new Set<string>();
+    let activity = clockActivityRef.current;
     const tick = () => {
       const context = getDecisionContext(engine);
       const paused = pauseClockRef.current || isDiceRollingRef.current || isTokenMovingRef.current;
-      const remaining = clock.sample(context, engine.config.turnTimeoutSeconds, Date.now(), paused);
+      let remaining = clock.sample(context, engine.config.turnTimeoutSeconds, Date.now(), paused);
+      if (activity !== clockActivityRef.current && context) {
+        activity = clockActivityRef.current;
+        clock.reset(context, engine.config.turnTimeoutSeconds);
+        remaining = engine.config.turnTimeoutSeconds > 0 ? engine.config.turnTimeoutSeconds * 1000 : null;
+      }
       const seconds = remaining === null ? null : Math.ceil(remaining / 1000);
       setCountdown(previous => {
         if (!context || seconds === null) return previous === null ? previous : null;
@@ -243,28 +244,31 @@ export const App: React.FC = () => {
           ? previous : { actorId: context.actorId, seconds };
       });
       if (remaining !== null && remaining <= 0 && !paused && context) {
+        if (!managedPlayerIdsRef.current.has(context.actorId)) {
+          managedPlayerIdsRef.current.add(context.actorId);
+          setManagedPlayerIds(new Set(managedPlayerIdsRef.current));
+        }
         setSelectedTileId(null);
         setConfirmMortgage(null);
         setInteractionMode(null);
         setShowTradeModal(false);
         setViewingTradePlayerId(null);
         setTradeHandoffPlayerId(null);
-        executeTimeout(engine, beginDiceRoll);
-        syncSnapshot();
+        executeAutomaticStep();
         if (notifiedTurnKey !== context.turnKey) {
           notifiedTurnKey = context.turnKey;
           notifiedActors.clear();
         }
         if (!notifiedActors.has(context.actorId)) {
           notifiedActors.add(context.actorId);
-          triggerActionPopup('⏱️', `P${getPlayerShortBadge(engine.getPlayer(context.actorId)!)} 超时，自动行动`);
+          triggerActionPopup('⏱️', `P${getPlayerShortBadge(engine.getPlayer(context.actorId)!)} 超时，已托管`);
         }
       }
     };
     tick();
     const timer = setInterval(tick, 100);
     return () => clearInterval(timer);
-  }, [engine, beginDiceRoll, syncSnapshot, triggerActionPopup]);
+  }, [engine, executeAutomaticStep, syncSnapshot, triggerActionPopup]);
 
   // AI 驱动主循环
   useEffect(() => {
@@ -273,45 +277,15 @@ export const App: React.FC = () => {
       aiTimerRef.current = null;
     }
 
-    if (snapshot.isGameOver || isTokenMoving || isDiceRolling || showSetup) return;
+    if (snapshot.isGameOver || isTokenMoving || isDiceRolling || showSetup || isGamePaused || portraitGuard) return;
 
-    // 检查是否需要 AI 执行决策
-    const phase = snapshot.turnPhase;
-    let shouldRunAI = false;
-
-    if (snapshot.activeTrade && snapshot.activeTrade.status === 'PENDING') {
-      const receiver = snapshot.players.find((p) => p.id === snapshot.activeTrade!.receiverId);
-      if (receiver?.isAI) shouldRunAI = true;
-    } else if (phase === 'AUCTION') {
-      const auction = snapshot.auction;
-      if (auction) {
-        const bidder = snapshot.players.find((p) => p.id === auction.currentBidderId);
-        if (bidder?.isAI) shouldRunAI = true;
-      }
-    } else if (phase === 'BANKRUPTCY_CLEARING') {
-      const debt = snapshot.pendingDebt;
-      if (debt) {
-        const debtor = snapshot.players.find((p) => p.id === debt.debtorId);
-        if (debtor?.isAI) shouldRunAI = true;
-      }
-    } else {
-      const currentP = snapshot.players.find((p) => p.id === snapshot.currentPlayerId);
-      if (currentP?.isAI) {
-        shouldRunAI = true;
-      }
-    }
-
-    if (shouldRunAI) {
+    // Explicit automation state also permits handing a configured AI to a human.
+    const decision = getDecisionContext(engine);
+    const shouldRunManaged = !!decision && managedPlayerIds.has(decision.actorId);
+    if (shouldRunManaged) {
       const delay = speed === 0.3 ? 80 : Math.round(750 / speed);
       aiTimerRef.current = setTimeout(() => {
-        const context = getDecisionContext(engine);
-        if (!context || !engine.getPlayer(context.actorId)?.isAI) return;
-        const player = engine.getCurrentPlayer();
-        const jailAction = player.inJail && (player.getOutOfJailCards > 0 ||
-          (player.jailTurns >= 2 && player.cash >= engine.config.bailCost));
-        if (engine.getTurnPhase() === 'TURN_START' && !jailAction && engine.getActiveTrade()?.status !== 'PENDING') beginDiceRoll();
-        else LocalAIAgent.executeStep(engine);
-        syncSnapshot();
+        executeAutomaticStep();
       }, delay);
     }
 
@@ -320,21 +294,21 @@ export const App: React.FC = () => {
         clearTimeout(aiTimerRef.current);
       }
     };
-  }, [snapshot, engine, speed, syncSnapshot, isTokenMoving, isDiceRolling, showSetup, beginDiceRoll]);
+  }, [snapshot, engine, speed, isTokenMoving, isDiceRolling, showSetup, isGamePaused, portraitGuard, executeAutomaticStep, managedPlayerIds]);
 
   // 监听待响应的交易提议（若接收方为人类，触发热座交接）
   useEffect(() => {
     const trade = snapshot.activeTrade;
     if (trade && trade.status === 'PENDING') {
       const receiver = snapshot.players.find((p) => p.id === trade.receiverId);
-      if (receiver && !receiver.isAI && !viewingTradePlayerId && !tradeHandoffPlayerId && !showTradeModal) {
+      if (receiver && !managedPlayerIds.has(receiver.id) && !viewingTradePlayerId && !tradeHandoffPlayerId && !showTradeModal) {
         setTradeHandoffPlayerId(receiver.id);
       }
     } else {
       if (tradeHandoffPlayerId) setTradeHandoffPlayerId(null);
       if (viewingTradePlayerId) setViewingTradePlayerId(null);
     }
-  }, [snapshot.activeTrade, snapshot.players, viewingTradePlayerId, tradeHandoffPlayerId, showTradeModal]);
+  }, [snapshot.activeTrade, snapshot.players, viewingTradePlayerId, tradeHandoffPlayerId, showTradeModal, managedPlayerIds]);
 
   // 操作处理函数
   const handleRollDice = beginDiceRoll;
@@ -464,7 +438,7 @@ export const App: React.FC = () => {
       soundFx.playBuy();
       showToast('交易提议已发出！', 'info');
       const receiver = snapshot.players.find((p) => p.id === proposalData.receiverId);
-      if (receiver && !receiver.isAI) {
+      if (receiver && !managedPlayerIdsRef.current.has(receiver.id)) {
         setTradeHandoffPlayerId(receiver.id);
         setShowTradeModal(false);
         setViewingTradePlayerId(null);
@@ -529,7 +503,7 @@ export const App: React.FC = () => {
       const updatedTrade = engine.getActiveTrade();
       if (updatedTrade && updatedTrade.status === 'PENDING') {
         const nextReceiver = snapshot.players.find((p) => p.id === updatedTrade.receiverId);
-        if (nextReceiver && !nextReceiver.isAI) {
+        if (nextReceiver && !managedPlayerIdsRef.current.has(nextReceiver.id)) {
           setTradeHandoffPlayerId(nextReceiver.id);
           setShowTradeModal(false);
           setViewingTradePlayerId(null);
@@ -573,7 +547,13 @@ export const App: React.FC = () => {
     if (diceTimerRef.current) clearTimeout(diceTimerRef.current);
     isDiceRollingRef.current = false;
     setIsDiceRolling(false);
+    setIsGamePaused(false);
+    setCardModalDeck(null);
     setCountdown(null);
+    managedPlayerIdsRef.current = new Set(newEngine.getAllPlayers().filter(p => p.isAI).map(p => p.id));
+    setManagedPlayerIds(new Set(managedPlayerIdsRef.current));
+    setLocalHumanPlayerId(newEngine.getAllPlayers().find(p => !p.isAI)?.id ?? null);
+    presentationRef.current?.dispose();setVisualMovement(null);
     setEngine(newEngine);
     setSnapshot(newEngine.getSnapshot());
     setEvents([...newEngine.getEventHistory()]);
@@ -594,10 +574,24 @@ export const App: React.FC = () => {
   };
 
   const currentPlayer = snapshot.players.find((p) => p.id === snapshot.currentPlayerId) || snapshot.players[0];
-  const isHumanTurn = !currentPlayer.isAI;
+  const isHumanTurn = !managedPlayerIds.has(currentPlayer.id);
+  useEffect(()=>{
+    const key=(event:KeyboardEvent)=>{
+      if(event.code!=='Space'||event.repeat||(event.target as HTMLElement)?.closest('input,select,textarea,button,[role="dialog"]'))return;
+      if(!isHumanTurn||isGamePaused||portraitGuard||showSetup||isDiceRolling||isTokenMoving)return;
+      if(snapshot.turnPhase==='TURN_START'||(snapshot.turnPhase==='ACTIONS_ALLOWED'&&snapshot.mustRollAgain)){event.preventDefault();beginDiceRoll();}
+      else if(snapshot.turnPhase==='ACTIONS_ALLOWED'){event.preventDefault();handleEndTurn();}
+    };window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);
+  },[snapshot,isHumanTurn,isGamePaused,portraitGuard,showSetup,isDiceRolling,isTokenMoving,beginDiceRoll]);
   const debt = snapshot.turnPhase === 'BANKRUPTCY_CLEARING' ? snapshot.pendingDebt : null;
   const operatingPlayer = debt ? snapshot.players.find(p => p.id === debt.debtorId)! : currentPlayer;
-  const canOperate = !operatingPlayer.isAI;
+  const canOperate = !managedPlayerIds.has(operatingPlayer.id);
+
+  useEffect(() => {
+    const decision = getDecisionContext(engine);
+    const actor = decision ? engine.getPlayer(decision.actorId) : null;
+    if (actor && !actor.isAI && !managedPlayerIds.has(actor.id)) setLocalHumanPlayerId(actor.id);
+  }, [engine, snapshot, managedPlayerIds]);
 
   // 需求 11：计算当前玩家名下可抵押与可赎回地块
   const mortgageableTileIds = operatingPlayer.properties.filter((id) => {
@@ -648,9 +642,17 @@ export const App: React.FC = () => {
     // Debt clicks select mortgage targets on the board without opening dialogs.
     if (debt) return;
 
-    // 最新需求：所得税、机会、命运，不需要点击弹窗
+    // 点击机会与命运地块打开卡片一览弹窗
     const def = getTile(tileId);
-    if (def.type === 'TAX' || def.type === 'CHANCE' || def.type === 'CHEST') {
+    if (def.type === 'CHANCE') {
+      setCardModalDeck('CHANCE');
+      return;
+    }
+    if (def.type === 'CHEST') {
+      setCardModalDeck('COMMUNITY_CHEST');
+      return;
+    }
+    if (def.type === 'TAX') {
       return;
     }
 
@@ -661,14 +663,35 @@ export const App: React.FC = () => {
   const teamMode = engine.config.gameMode === 'TEAM_2V2';
   const leftPlayers = snapshot.players.filter((p, index) => teamMode ? p.teamId === 'A' : index % 2 === 0);
   const rightPlayers = snapshot.players.filter((p, index) => teamMode ? p.teamId === 'B' : index % 2 === 1);
+  const toggleManaged = (playerId: string) => {
+    const player = engine.getPlayer(playerId);
+    if (!player || player.isBankrupt || player.isAI) return;
+    if (aiTimerRef.current) clearTimeout(aiTimerRef.current);
+    if (managedPlayerIdsRef.current.has(playerId)) managedPlayerIdsRef.current.delete(playerId);
+    else managedPlayerIdsRef.current.add(playerId);
+    setManagedPlayerIds(new Set(managedPlayerIdsRef.current));
+    if (getDecisionContext(engine)?.actorId === playerId) {
+      clockActivityRef.current++;
+      setInteractionMode(null);
+      setConfirmMortgage(null);
+      setShowTradeModal(false);
+      setTradeHandoffPlayerId(null);
+      setViewingTradePlayerId(null);
+    }
+  };
+  const debtForDisplay=(id:string)=>(snapshot.pendingDebt?.debtorId===id?snapshot.pendingDebt.amount:0)+(snapshot.debtQueue??[]).filter(d=>d.debtorId===id).reduce((sum,d)=>sum+d.amount,0);
+  const teamAssetForDisplay=(team:string)=>snapshot.players.filter(p=>p.teamId===team&&!p.isBankrupt).reduce((sum,p)=>sum+p.cash-debtForDisplay(p.id)+p.properties.reduce((value,id)=>value+(snapshot.tiles[id].isMortgaged?0:calculateMortgageValue(getTile(id),snapshot.tiles[id].houses)),0),0);
   const renderPlayerCard = (p: PlayerState) => (
     <PlayerCard
       key={p.id}
       player={p}
       isCurrentTurn={p.id === operatingPlayer.id}
-      pendingDebtAmount={debt?.debtorId === p.id ? debt.amount : 0}
+      pendingDebtAmount={debtForDisplay(p.id)}
+      isManaged={!p.isAI && managedPlayerIds.has(p.id)}
+      onToggleManaged={!p.isAI ? () => toggleManaged(p.id) : undefined}
       tiles={snapshot.tiles}
       engine={engine}
+      onHighlightChange={setHighlightOwnerId}
       onSelectProperty={(id) => setSelectedTileId(id)}
       onInitiateTrade={
         engine.config.allowTrading && isHumanTurn && snapshot.turnPhase === 'ACTIONS_ALLOWED'
@@ -683,7 +706,7 @@ export const App: React.FC = () => {
   );
 
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-slate-950 font-sans">
+    <div data-game-paused={isGamePaused || portraitGuard} className={`flex flex-col h-screen w-screen overflow-hidden bg-slate-950 font-sans ${MOBILE_ADAPTATION_ENABLED ? 'mobile-ui' : ''}`}>
       {/* 顶部状态与控制栏 */}
       <GameHeader
         round={snapshot.round}
@@ -695,19 +718,29 @@ export const App: React.FC = () => {
         onOpenSetup={() => setShowSetup(true)}
         onToggleLogs={() => setShowLogs(!showLogs)}
         showLogs={showLogs}
+        isPaused={isGamePaused}
+        onTogglePause={() => setIsGamePaused((prev) => !prev)}
       />
 
+      <PresentationSettings />
+      {MOBILE_ADAPTATION_ENABLED && <LandscapeGuard onChange={setPortraitGuard}/>}
+      <nav className="mobile-player-strip" aria-label="玩家概览">{snapshot.players.map(p => <button key={p.id} style={{borderColor:p.color}} onClick={() => setMobilePlayer(v => v === p.id ? null : p.id)} aria-label={`查看P${getPlayerShortBadge(p)}玩家信息`}><b>P{getPlayerShortBadge(p)}</b><span>{formatCurrency(p.cash)}</span>{managedPlayerIds.has(p.id) && !p.isAI ? ' 🤖' : ''}</button>)}</nav>
+      {mobilePlayer && <div className="mobile-player-detail"><button className="sheet-close" onClick={() => setMobilePlayer(null)}>关闭玩家信息 ×</button>{renderPlayerCard(snapshot.players.find(p => p.id === mobilePlayer) || currentPlayer)}</div>}
       {/* 主对局舞台 */}
       <main className="flex-1 min-h-0 flex overflow-hidden relative">
         {/* 左侧/居中：40 格棋盘与中央操作面板 */}
         <section className="flex-1 flex items-center justify-center p-2 relative overflow-auto min-h-0">
           <BoardCanvas
+            paused={isGamePaused || showSetup || portraitGuard}
             key={events[0]?.timestamp}
+            managedMotion movement={visualMovement}
+            salaryAmount={engine.config.salaryAmount}
             players={snapshot.players}
             tiles={snapshot.tiles}
             currentPlayerId={snapshot.currentPlayerId}
             onTileClick={handleTileClick}
             selectedTileId={selectedTileId}
+            highlightOwnerId={highlightOwnerId}
             movingPlayerId={snapshot.currentPlayerId}
             targetPosition={currentPlayer.position}
             freeParkingPool={snapshot.freeParkingPool}
@@ -726,12 +759,13 @@ export const App: React.FC = () => {
                 <div data-testid="players-left" data-player-count={leftPlayers.length} className="player-list-panel relative pointer-events-auto">
                   <div className="absolute bottom-full left-0 right-0 mb-4 text-center text-sm font-black text-white drop-shadow-md">
                     {teamMode && 'A 队'}
-                    {teamMode && <div className="text-xs text-amber-200 mt-1">队伍资产 {formatCurrency(engine.calculateTeamAsset('A'))}</div>}
+                    {teamMode && <div className="text-xs text-amber-200 mt-1">队伍资产 {formatCurrency(teamAssetForDisplay('A'))}</div>}
                   </div>
                   {leftPlayers.map(renderPlayerCard)}
                 </div>
                 <div data-testid="dice-center" className="relative pointer-events-auto flex flex-col items-center h-full min-h-0">
                   <DiceView
+                    paused={isGamePaused || showSetup || portraitGuard}
                     lastRoll={snapshot.lastRoll}
                     currentPlayer={operatingPlayer}
                     countdown={countdown ? { seconds: countdown.seconds } : null}
@@ -760,13 +794,13 @@ export const App: React.FC = () => {
                     }}
                     allowTrading={engine.config.allowTrading}
                     rolling={isDiceRolling}
-                    disabled={!canOperate || isTokenMoving || isDiceRolling}
+                    disabled={!canOperate || isTokenMoving || isDiceRolling || isGamePaused}
                   />
                 </div>
                 <div data-testid="players-right" data-player-count={rightPlayers.length} className="player-list-panel relative pointer-events-auto">
                   <div className="absolute bottom-full left-0 right-0 mb-4 text-center text-sm font-black text-white drop-shadow-md">
                     {teamMode && 'B 队'}
-                    {teamMode && <div className="text-xs text-amber-200 mt-1">队伍资产 {formatCurrency(engine.calculateTeamAsset('B'))}</div>}
+                    {teamMode && <div className="text-xs text-amber-200 mt-1">队伍资产 {formatCurrency(teamAssetForDisplay('B'))}</div>}
                   </div>
                   {rightPlayers.map(renderPlayerCard)}
                 </div>
@@ -780,7 +814,7 @@ export const App: React.FC = () => {
                 data-testid="action-popup" aria-live="polite"
                 className="action-popup-position absolute inset-x-0 flex items-center justify-center pointer-events-none z-50 px-4"
               >
-                <div className="bg-slate-900/95 border-2 border-amber-400 text-amber-200 font-black text-lg md:text-xl px-7 py-3.5 rounded-3xl shadow-2xl shadow-amber-950/70 backdrop-blur-md flex items-center justify-center gap-3 max-w-[85%] text-center action-popup-animation">
+                <div style={{animationDuration:`${actionPopup.durationMs}ms`,animationPlayState:isGamePaused||showSetup||portraitGuard?'paused':'running'}} className="bg-slate-900/95 border-2 border-amber-400 text-amber-200 font-black text-lg md:text-xl px-7 py-3.5 rounded-3xl shadow-2xl shadow-amber-950/70 backdrop-blur-md flex items-center justify-center gap-3 max-w-[85%] text-center action-popup-animation">
                   <span className="text-2xl shrink-0">{actionPopup.icon}</span>
                   <span className="leading-snug text-center">{actionPopup.text}</span>
                 </div>
@@ -851,7 +885,7 @@ export const App: React.FC = () => {
           players={snapshot.players}
           onBid={handleAuctionBid}
           onPass={handleAuctionPass}
-          disabled={snapshot.players.find((p) => p.id === snapshot.auction?.currentBidderId)?.isAI ?? true}
+          disabled={managedPlayerIds.has(snapshot.auction.currentBidderId)}
         />
       )}
 
@@ -970,13 +1004,42 @@ export const App: React.FC = () => {
       )}
 
       {/* 终局揭晓画面 */}
-      {snapshot.isGameOver && (
+      {snapshot.isGameOver && !showSetup && !isTokenMoving && (
         <GameOverModal
           winner={snapshot.winner}
           players={snapshot.players}
           engine={engine}
           onRestart={() => setShowSetup(true)}
         />
+      )}
+
+      {/* 命运与机会卡片全览弹窗 */}
+      {cardModalDeck && (
+        <CardsModal
+          deck={cardModalDeck}
+          onClose={() => setCardModalDeck(null)}
+        />
+      )}
+
+      {/* 本地模式暂停游戏弹窗覆盖层 */}
+      {isGamePaused && (
+        <div role="dialog" aria-modal="true" aria-label="游戏已暂停" className="fixed inset-0 z-40 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div className="bg-slate-900 border-2 border-amber-400 rounded-3xl p-6 shadow-2xl flex flex-col items-center gap-4 text-center max-w-sm animate-in zoom-in-95">
+            <div className="text-5xl animate-pulse">⏸️</div>
+            <div>
+              <h3 className="text-xl font-black text-amber-300">游戏已暂停</h3>
+              <p className="text-xs text-slate-400 mt-1">本地回合倒计时与自动行动均已暂停</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsGamePaused(false)}
+              className="w-full py-2.5 px-6 rounded-xl font-black bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 shadow-lg shadow-amber-500/20 hover:from-amber-400 hover:to-yellow-300 transition text-sm flex items-center justify-center gap-2"
+            >
+              <span>▶️</span>
+              <span>继续游戏</span>
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );

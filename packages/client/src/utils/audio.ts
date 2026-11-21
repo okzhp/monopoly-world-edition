@@ -8,6 +8,12 @@ class SoundController {
   public enabled: boolean = true;
   public volume: number = 0.5;
 
+  private lastHop=0;
+  public playPaper(){this.textureSound(.13,1200,.06);}
+  public playBuild(){this.textureSound(.12,230,.16);}
+  private textureSound(duration:number,frequency:number,level:number){
+    if(!this.enabled)return;try{this.initCtx();if(!this.ctx)return;const ctx=this.ctx,buffer=ctx.createBuffer(1,Math.floor(ctx.sampleRate*duration),ctx.sampleRate),data=buffer.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=(Math.random()*2-1)*(1-i/data.length);const source=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),gain=ctx.createGain();source.buffer=buffer;filter.type='lowpass';filter.frequency.value=frequency;gain.gain.value=this.volume*level;source.connect(filter);filter.connect(gain);gain.connect(ctx.destination);source.start();}catch{}
+  }
   private initCtx() {
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -24,6 +30,7 @@ class SoundController {
    * 棋子跳跃清脆音
    */
   public playHop() {
+    const stamp=Date.now();if(stamp-this.lastHop<100)return;this.lastHop=stamp;
     if (!this.enabled) return;
     try {
       this.initCtx();
@@ -64,7 +71,7 @@ class SoundController {
         const osc = this.ctx.createOscillator();
         const gain = this.ctx.createGain();
 
-        osc.type = 'square';
+        osc.type = 'triangle';
         osc.frequency.setValueAtTime(180 + Math.random() * 240, now);
         osc.frequency.exponentialRampToValueAtTime(80, now + 0.05);
 

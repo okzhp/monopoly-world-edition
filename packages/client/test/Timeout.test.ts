@@ -21,7 +21,9 @@ engine.getCurrentPlayer().properties.push(1);
 engine.getTileRuntime(1).ownerId = 'p1';
 engine.mortgageProperty(1);
 assert.equal(getDecisionContext(engine)!.key, turn.key);
-assert.equal(clock.sample(getDecisionContext(engine), 15, 13000, false), 9000, 'Asset management does not refresh the budget');
+assert.equal(clock.sample(getDecisionContext(engine), 15, 13000, false), 9000, 'Elapsed time advances until a successful action explicitly resets the clock');
+clock.reset(getDecisionContext(engine)!, 15);
+assert.equal(clock.sample(getDecisionContext(engine), 15, 13000, false), 15000, 'Successful action explicitly resets the active deadline');
 assert.equal(new ThinkingClock().sample(turn, 0, 0, false), null);
 
 engine.startAuction(3);
@@ -32,7 +34,7 @@ assert.equal(auction.kind, 'AUCTION');
 assert.equal(clock.sample(auction, 15, 14000, false), 15000);
 executeTimeout(engine);
 assert.equal(engine.getAuctionState(), null);
-assert.equal(clock.sample(getDecisionContext(engine), 15, 16000, false), 8000, 'Parent budget resumes after nested decision');
+assert.equal(clock.sample(getDecisionContext(engine), 15, 16000, false), 14000, 'Parent budget resumes after nested decision');
 executeTimeout(engine);
 assert.equal(engine.getCurrentPlayer().id, 'p2');
 assert.equal(clock.sample(getDecisionContext(engine), 15, 17000, false), 15000);
@@ -69,7 +71,7 @@ executeTimeout(debt);
 assert.equal(debt.getDebtState(), null);
 assert.equal(debtor.isBankrupt, false);
 assert.equal(debt.getTileRuntime(1).isMortgaged, true);
-assert.equal(debt.getPlayer('p1')!.cash, 15250000);
+assert.equal(debt.getPlayer('p1')!.cash, 8250000);
 const insolvent = createGame();
 insolvent.getPlayer('p2')!.cash = 0;
 (insolvent as any).chargePlayerMoney(insolvent.getPlayer('p2'), 500000, 'p1', 'CARD');
@@ -78,7 +80,7 @@ assert.equal(insolvent.getPlayer('p2')!.isBankrupt, true);
 
 const popup = formatPopupEvent({ seq: 1, timestamp: 0, type: 'HOUSE_BUILT', message: '',
   data: { playerId: 'p1', ownerId: 'p2', teammateLanding: true, tileId: 1, cost: 0, houses: 1 } }, engine.getAllPlayers());
-assert.match(popup, /P1 为队友 P2.*免费加盖/);
+assert.match(popup, /P1 为队友 P2.*建筑\+1/);
 assert.ok(popup.length < 40);
 assert.equal(formatPopupEvent({ seq: 2, timestamp: 0, type: 'PROPERTY_PASSED',
   message: '', playerId: 'p1', data: { tileId: 32 } }, engine.getAllPlayers()), 'P1放弃购买香港');

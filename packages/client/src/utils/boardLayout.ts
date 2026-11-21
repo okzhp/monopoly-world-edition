@@ -81,12 +81,38 @@ export function getTokenOffset(index: number, total: number, radius: number = 14
   return { dx: Math.cos(angle) * (radius * 1.2), dy: Math.sin(angle) * (radius * 1.2) };
 }
 
+/** Shared logical tile anchor. Never offset tokens into the central grass. */
+export function getTileCenter(rect: BoardTileRect) {
+  return { x: rect.centerX, y: rect.centerY };
+}
+
+/** The sprite's bottom is its ground contact; reserve space below for its badge. */
+export function getTokenPlacement(rect: BoardTileRect, slot=0, occupants=1) {
+  const scale=occupants>1?.74:1;
+  const width=54*scale,height=62*scale;
+  const center=getTileCenter(rect),{dx,dy}=getTokenOffset(slot,occupants,16);
+  const x=Math.max(rect.x+width/2+2,Math.min(rect.x+rect.width-width/2-2,center.x+dx));
+  const y=Math.max(rect.y+height+2,Math.min(rect.y+rect.height-13,center.y+height*.3+dy));
+  return {x,y,width,height,scale};
+}
+
+/** Outer-edge ownership stays inside the deed, separate from the inner group band. */
+export function getOwnershipMarkLayout(rect:BoardTileRect){
+  const {x,y,width:w,height:h,side}=rect;
+  const strip=side==='TOP'?{x:x+4,y:y+1,width:w-8,height:3}:
+    side==='LEFT'?{x:x+1,y:y+4,width:3,height:h-8}:
+    side==='RIGHT'?{x:x+w-4,y:y+4,width:3,height:h-8}:
+    {x:x+4,y:y+h-4,width:w-8,height:3};
+  const badge={x:side==='LEFT'?x+6:x+w-30,y:side==='BOTTOM'?y+h-23:y+6,width:24,height:16};
+  return {strip,badge};
+}
+
 /**
- * 格式化货币金额（需求 1 & 需求 3：$ 前缀，删掉万/w，数字之间无英文逗号，如 10,000,000 → $1000，15,000,000 → $1500）
+ * 统一金额口径：引擎整数 / 10000，无千分位，最多两位小数；如 8000000 → $800。
  */
 export function formatCurrency(amount: number): string {
-  const wan = amount / 10_000;
-  const str = Number.isInteger(wan) ? String(wan) : String(Number(wan.toFixed(1)));
+  const val = amount / 10_000;
+  const str = Number.isInteger(val) ? String(val) : String(Number(val.toFixed(2)));
   return `$${str}`;
 }
 
@@ -106,13 +132,13 @@ export function formatFullCurrency(amount: number): string {
 }
 
 /**
- * 格式化行动日志与事件描述（去除千分位英文逗号，将万元级别数值格式化为 $X）
+ * 格式化行动日志与事件描述（去除千分位英文逗号，将数值格式化为 $X）
  */
 export function formatActionLogMessage(desc: string): string {
   if (!desc) return '';
-  // 1. 将 5 位及以上大额数字 (>=10000) 格式化为 $X
+  // 1. 将 4 位及以上大额数字 (>=1000) 格式化为 $X
   const normalized = desc.replace(/\d{1,3}(?:,\d{3})+/g, (value) => value.replace(/,/g, ''));
-  let res = normalized.replace(/\$?\b(\d{5,})\b/g, (_, numStr) => {
+  let res = normalized.replace(/\$?\b(\d{4,})\b/g, (_, numStr) => {
     const val = parseInt(numStr, 10);
     return formatCurrency(val);
   });

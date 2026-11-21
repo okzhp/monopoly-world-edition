@@ -1,5 +1,5 @@
 import React from 'react';
-import { PlayerState, getTile } from '@monopoly/core';
+import { PlayerState, getTile, calculateMortgageValue } from '@monopoly/core';
 import { COLOR_GROUP_PALETTE, formatCurrency } from '../utils/boardLayout.js';
 
 interface BuyDecisionModalProps {
@@ -55,7 +55,7 @@ export const BuyDecisionModal: React.FC<BuyDecisionModalProps> = ({
   const palette = tile.colorGroup ? COLOR_GROUP_PALETTE[tile.colorGroup] : null;
   const price = tile.price || 0;
   const canAfford = player.cash >= price;
-  const mortgagePrice = tile.mortgageValue || Math.floor(price * 0.5);
+  const mortgagePrice = calculateMortgageValue(tile);
 
   const themeBorder = palette?.bg || (tile.type === 'UTILITY' ? '#0d9488' : '#2563eb');
   const themeHeader = palette?.bg || (tile.type === 'UTILITY' ? '#0f766e' : '#1d4ed8');

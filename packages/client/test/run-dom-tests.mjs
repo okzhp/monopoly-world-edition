@@ -25,6 +25,9 @@ try {
     logLevel: 'silent',
   });
   await import(output.href);
+} catch (err) {
+  console.error(err);
+  throw err;
 } finally {
   await unlink(output).catch(() => {});
   dom.window.close();

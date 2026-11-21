@@ -2,6 +2,7 @@ import { TileDefinition, ColorGroup } from '../types/index.js';
 import { BOARD_TILES, AIRPORT_RENTS, UTILITY_MULTIPLIERS, DEFAULT_GAME_CONFIG } from './boardData.js';
 
 export { BOARD_TILES, AIRPORT_RENTS, UTILITY_MULTIPLIERS, DEFAULT_GAME_CONFIG };
+export * from './mortgage.js';
 
 /**
  * 根据格子索引获取地块静态定义

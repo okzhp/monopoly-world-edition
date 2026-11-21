@@ -8,3 +8,5 @@ export * from './board/index.js';
 export * from './cards/index.js';
 export * from './engine/dice.js';
 export * from './engine/MonopolyEngine.js';
+export * from './ai/MonopolyAI.js';
+export * from './ai/strategy.js';

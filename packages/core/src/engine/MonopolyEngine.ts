@@ -27,6 +27,9 @@ import {
   getColorGroupTiles,
   getNearestAirportTileId,
   getNearestUtilityTileId,
+  calculateMortgageValue,
+  getMortgagePrincipal,
+  calculateUnmortgageCost,
 } from '../board/index.js';
 import { CardDeckManager } from '../cards/index.js';
 import { DiceRoller } from './dice.js';
@@ -935,6 +938,7 @@ export class MonopolyEngine {
     if (!tileRuntime.ownerId) {
       return { baseRent: 0, finalRent: 0, isFullColorSet: false, multiplierReason: '无主地无租金' };
     }
+    if(tileRuntime.isMortgaged)return {baseRent:0,finalRent:0,isFullColorSet:false,multiplierReason:'地产已抵押，暂停收租'};
 
     const owner = this.getPlayer(tileRuntime.ownerId);
     if (!owner) {
@@ -1148,8 +1152,8 @@ export class MonopolyEngine {
     const owner = this.getPlayer(tileRuntime.ownerId!)!;
     const teammateLanding = owner.id !== player.id;
     this.emit('HOUSE_BUILT', teammateLanding
-      ? `🏠【${player.name}】走到队友【${owner.name}】的地产【${tileDef.name}】，为队友免费自动加盖 1 级（当前：${levelText}）！`
-      : `🏠【${player.name}】再次回到自家地产【${tileDef.name}】，免费自动加盖 1 栋房屋（当前：${levelText}）！`, {
+      ? `🏠【${player.name}】走到队友【${owner.name}】的地产【${tileDef.name}】，建筑+1（当前：${levelText}）。`
+      : `🏠【${player.name}】回到自家地产【${tileDef.name}】，建筑+1（当前：${levelText}）。`, {
       playerId: player.id,
       ownerId: owner.id,
       teammateLanding,
@@ -1228,6 +1232,8 @@ export class MonopolyEngine {
     if (tileRuntime.ownerId !== playerId) {
       return { success: false, message: `该地产不属于玩家【${player.name}】` };
     }
+
+    if(tileRuntime.isMortgaged)return {success:false,message:'抵押期间建筑冻结，赎回后才能拆卖'};
 
     if (tileRuntime.houses <= 0) {
       return { success: false, message: '该地产上没有可变卖的房屋或地标大厦' };
@@ -1323,17 +1329,7 @@ export class MonopolyEngine {
       return { success: false, message: '该地产已经处于抵押状态，无法重复抵押' };
     }
 
-    // 城市地产：本人持有的同色地产房屋必须全为 0；他人建筑不阻碍变现。
-    if (tileDef.type === 'PROPERTY' && tileDef.colorGroup) {
-      const groupTiles = getColorGroupTiles(tileDef.colorGroup);
-      const hasAnyBuildings = groupTiles.some((t) =>
-        this.tiles[t.id].ownerId === playerId && this.tiles[t.id].houses > 0);
-      if (hasAnyBuildings) {
-        return { success: false, message: '本人同色组内存在建有房屋或大厦的地块，请先按多房优先拆卖全部房屋' };
-      }
-    }
-
-    const mortgageValue = tileDef.mortgageValue ?? Math.floor((tileDef.price ?? 0) / 2);
+    const mortgageValue = calculateMortgageValue(tileDef, tileRuntime.houses);
     return { success: true, message: '允许抵押', data: { mortgageValue } };
   }
 
@@ -1353,9 +1349,10 @@ export class MonopolyEngine {
 
     const tileDef = getTile(tileId);
     const tileRuntime = this.tiles[tileId];
-    const mortgageValue = tileDef.mortgageValue ?? Math.floor((tileDef.price ?? 0) / 2);
+    const mortgageValue = calculateMortgageValue(tileDef,tileRuntime.houses);
 
     tileRuntime.isMortgaged = true;
+    tileRuntime.mortgagePrincipal = mortgageValue;
     actingPlayer.cash += mortgageValue;
 
     this.emit('PROPERTY_MORTGAGED', `🏦【${actingPlayer.name}】将地产【${tileDef.name}】抵押给银行，获得资金 ${mortgageValue}（抵押期间不可收租）。`, {
@@ -1396,8 +1393,8 @@ export class MonopolyEngine {
       return { success: false, message: '该地产未处于抵押状态' };
     }
 
-    const principal = tileDef.mortgageValue ?? Math.floor((tileDef.price ?? 0) / 2);
-    const cost = Math.round(principal * 1.1); // 本金 + 10% 利息
+    const principal = getMortgagePrincipal(tileDef,tileRuntime);
+    const cost = calculateUnmortgageCost(tileDef,tileRuntime);
 
     if (player.cash < cost) {
       return { success: false, message: `资金不足，赎回需要 ${cost}（含10%利息），当前现金仅有 ${player.cash}` };
@@ -1418,11 +1415,11 @@ export class MonopolyEngine {
 
     const tileDef = getTile(tileId);
     const tileRuntime = this.tiles[tileId];
-    const principal = tileDef.mortgageValue ?? Math.floor((tileDef.price ?? 0) / 2);
-    const cost = Math.round(principal * 1.1);
+    const cost = calculateUnmortgageCost(tileDef,tileRuntime);
 
     player.cash -= cost;
     tileRuntime.isMortgaged = false;
+    delete tileRuntime.mortgagePrincipal;
 
     this.emit('PROPERTY_UNMORTGAGED', `🔓【${player.name}】支付 ${cost}（含 10% 利息）为【${tileDef.name}】解除抵押，恢复正常收租！`, {
       playerId: player.id,
@@ -1606,7 +1603,7 @@ export class MonopolyEngine {
   }
 
   /**
-   * 计算玩家在紧急情况下的极限资产变现能力（现金 + 所有房产 50% 折现 + 所有未抵押土地抵押款）
+   * 极限变现能力：现金 + 未抵押地产的整体抵押价（已含建筑，避免重复计价）。
    */
   public calculateLiquidationValue(player: PlayerState): number {
     let total = player.cash;
@@ -1615,15 +1612,10 @@ export class MonopolyEngine {
       const tileDef = getTile(tileId);
       const tileRuntime = this.tiles[tileId];
 
-      // 房屋变卖款（50%）
-      if (tileRuntime.houses > 0 && tileDef.houseCost) {
-        total += tileRuntime.houses * Math.floor(tileDef.houseCost / 2);
-      }
-
-      // 地皮抵押款
+      // The whole-property quote already includes its buildings. Frozen collateral
+      // cannot be sold again or counted twice towards emergency liquidity.
       if (!tileRuntime.isMortgaged) {
-        const mValue = tileDef.mortgageValue ?? Math.floor((tileDef.price ?? 0) / 2);
-        total += mValue;
+        total += calculateMortgageValue(tileDef,tileRuntime.houses);
       }
     }
 
@@ -1919,13 +1911,15 @@ export class MonopolyEngine {
         const tileDef = getTile(tileId);
 
         // 房屋折现加入分红池
-        if (tileRuntime.houses > 0 && tileDef.houseCost) {
+        if (!tileRuntime.isMortgaged && tileRuntime.houses > 0 && tileDef.houseCost) {
           totalDistributedCash += tileRuntime.houses * Math.floor(tileDef.houseCost / 2);
           tileRuntime.houses = 0;
         }
 
         tileRuntime.ownerId = null;
         tileRuntime.isMortgaged = false;
+        tileRuntime.houses = 0;
+        delete tileRuntime.mortgagePrincipal;
       }
 
       if (otherPlayers.length > 0 && totalDistributedCash > 0) {
@@ -1955,7 +1949,7 @@ export class MonopolyEngine {
           const tileDef = getTile(tileId);
 
           // 房屋折现转给债权人并清空
-          if (tileRuntime.houses > 0 && tileDef.houseCost) {
+          if (!tileRuntime.isMortgaged && tileRuntime.houses > 0 && tileDef.houseCost) {
             const refund = tileRuntime.houses * Math.floor(tileDef.houseCost / 2);
             creditorPlayer.cash += refund;
             tileRuntime.houses = 0;
@@ -1988,6 +1982,7 @@ export class MonopolyEngine {
         this.tiles[tileId].ownerId = null;
         this.tiles[tileId].houses = 0;
         this.tiles[tileId].isMortgaged = false;
+        delete this.tiles[tileId].mortgagePrincipal;
       }
 
       // 出狱许可证归还各自牌堆（修复 BUG-04）
@@ -2782,24 +2777,29 @@ export class MonopolyEngine {
   }
 
   /**
-   * 估算玩家的总净资产（现金 + 未抵押地价 + 已抵押净权益 + 房屋原价）
-   * 修复 BUG-03：已抵押地块扣除抵押金额（原价 - 抵押现值），防止刷抵押虚增总资产
+   * 估算玩家的总净资产：净资产 = 现金 + 所有地产的抵押价格 - 待付债务
+   * 未抵押地产按抵押价格计入；已抵押地产现值已转为现金不再重复计入；不计加盖房屋原价；扣除待付债务。
    */
   public calculateTotalAsset(player: PlayerState): number {
     let asset = player.cash;
+
+    // 1. 扣除待付债务 (若该玩家正处于债务清算中)
+    if (this.pendingDebt && this.pendingDebt.debtorId === player.id) {
+      asset -= this.pendingDebt.amount;
+    }
+    for (const debt of this.debtQueue) {
+      if (debt.debtorId === player.id) {
+        asset -= debt.amount;
+      }
+    }
+
+    // 2. 加上所有地产的抵押价格 (未抵押地产拥有可折现抵押价值，已抵押地块现值已在现金中)
     for (const tileId of player.properties) {
       const tileDef = getTile(tileId);
       const tileRuntime = this.tiles[tileId];
 
-      if (tileRuntime.isMortgaged) {
-        const mortgageVal = tileDef.mortgageValue ?? Math.floor((tileDef.price ?? 0) / 2);
-        asset += Math.max(0, (tileDef.price ?? 0) - mortgageVal);
-      } else {
-        asset += tileDef.price ?? 0;
-      }
-
-      if (tileRuntime.houses > 0 && tileDef.houseCost) {
-        asset += tileRuntime.houses * tileDef.houseCost;
+      if (tileRuntime && !tileRuntime.isMortgaged) {
+        asset += calculateMortgageValue(tileDef,tileRuntime.houses);
       }
     }
     return asset;

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { MonopolyEngine, BOARD_TILES, getTile } from '../dist/index.js';
+import { MonopolyEngine, BOARD_TILES, getTile, CardDeckManager, CHANCE_CARDS, COMMUNITY_CHEST_CARDS } from '../dist/index.js';
 
 const create = () => {
   const engine = new MonopolyEngine([{ id: 'p1', name: '一' }, { id: 'p2', name: '二' }]);
@@ -71,6 +71,43 @@ for (const hotel of [false, true]) {
 
 console.log('✅ Review regressions: build/sell economics, free landing rewards, house/hotel inventory, malformed bids');
 
+for (const deck of ['CHANCE', 'COMMUNITY_CHEST'] as const) {
+  let randomCalls = 0;
+  const manager = new CardDeckManager(() => { randomCalls++; return .41; });
+  const cards = deck === 'CHANCE' ? CHANCE_CARDS : COMMUNITY_CHEST_CARDS;
+  const initialCalls = randomCalls;
+  const seen = new Set<string>();
+  for (let i = 0; i < cards.length; i++) {
+    const card = manager.drawCard(deck);
+    assert.ok(!seen.has(card.id), 'Every card is drawn once before reshuffling');
+    seen.add(card.id);
+    manager.returnCard(card);
+    const pile = (manager as any)[deck === 'CHANCE' ? 'chanceDrawPile' : 'chestDrawPile'];
+    assert.equal(pile.at(-1), card, 'A resolved card goes to the physical bottom');
+    assert.equal(randomCalls, initialCalls, 'No shuffle during a pass');
+  }
+  manager.drawCard(deck);
+  assert.ok(randomCalls > initialCalls, 'The next pass shuffles the entire available deck');
+}
+{
+  const manager = new CardDeckManager(() => .41);
+  let held: any;
+  for (let i = 0; i < CHANCE_CARDS.length; i++) {
+    const card = manager.drawCard('CHANCE');
+    if (card.action === 'GET_OUT_OF_JAIL_FREE') held = card;
+    else manager.returnCard(card);
+  }
+  for (let i = 0; i < CHANCE_CARDS.length - 1; i++) {
+    const card = manager.drawCard('CHANCE');
+    assert.notEqual(card.id, held.id, 'Held jail card cannot be recreated by a shuffle');
+    manager.returnCard(card);
+  }
+  manager.returnCard(held);
+  const ids = new Set<string>();
+  for (let i = 0; i < CHANCE_CARDS.length; i++) { const card = manager.drawCard('CHANCE'); ids.add(card.id); manager.returnCard(card); }
+  assert.equal(ids.size, CHANCE_CARDS.length);
+}
+
 // Free landing construction can split a color group across owners. Another
 // owner's buildings must not trap my liquidation or mortgage operations.
 {
@@ -82,7 +119,7 @@ console.log('✅ Review regressions: build/sell economics, free landing rewards,
   engine.getTileRuntime(3).houses = 4;
   assert.equal(engine.canMortgageProperty('p1', 1).success, true);
   engine.getTileRuntime(1).houses = 1;
-  assert.equal(engine.canMortgageProperty('p1', 1).success, false);
+  assert.equal(engine.canMortgageProperty('p1', 1).success, true);
   assert.equal(engine.canSellHouse('p1', 1).success, true);
   engine.sellHouse(1);
   assert.equal(engine.mortgageProperty(1).success, true);

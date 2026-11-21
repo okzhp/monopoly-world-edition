@@ -1,5 +1,6 @@
+import {AnimatedMoney} from './AnimatedMoney.js';
 import React from 'react';
-import { PlayerState, TileRuntimeState, MonopolyEngine, getTile } from '@monopoly/core';
+import { PlayerState, TileRuntimeState, MonopolyEngine, getTile,calculateMortgageValue } from '@monopoly/core';
 import { formatCurrency, getPlayerShortBadge } from '../utils/boardLayout.js';
 
 interface PlayerCardProps {
@@ -10,20 +11,34 @@ interface PlayerCardProps {
   onSelectProperty?: (tileId: number) => void;
   onInitiateTrade?: (playerId: string) => void;
   pendingDebtAmount?: number;
+  isManaged?: boolean;
+  onToggleManaged?: () => void;
+  onHighlightChange?: (id:string|null)=>void;
 }
 
 export const PlayerCard: React.FC<PlayerCardProps> = ({
   player,
   isCurrentTurn,
   engine,
+  tiles,
   onInitiateTrade,
   pendingDebtAmount = 0,
+  isManaged = false,
+  onToggleManaged,
+  onHighlightChange,
 }) => {
-  const totalAsset = engine.calculateTotalAsset(player) - pendingDebtAmount;
+  const totalAsset = player.cash-pendingDebtAmount+player.properties.reduce((sum,id)=>sum+(tiles[id]?.isMortgaged?0:calculateMortgageValue(getTile(id),tiles[id]?.houses??0)),0);
 
   return (
     <div
       data-player-id={player.id}
+      data-managed={isManaged}
+      tabIndex={0}
+      aria-label={`P${getPlayerShortBadge(player)}玩家资产`}
+      onMouseEnter={()=>onHighlightChange?.(player.id)}
+      onMouseLeave={()=>onHighlightChange?.(null)}
+      onFocusCapture={()=>onHighlightChange?.(player.id)}
+      onBlurCapture={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))onHighlightChange?.(null);}}
       className={`rounded-2xl p-3 border transition-all duration-300 relative h-full min-h-0 flex flex-col ${
         player.isBankrupt
           ? 'bg-slate-950/40 border-slate-900 opacity-50 grayscale'
@@ -54,6 +69,7 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
               <span className="text-[10px] px-1 py-0.2 rounded bg-slate-800 text-slate-400">
                 {player.isAI ? 'AI' : '人类'}
               </span>
+              {isManaged && <span aria-label="托管中" className="text-[10px] px-1 py-0.5 rounded bg-amber-500/20 text-amber-200">🤖 托管</span>}
               {!isCurrentTurn && !player.isBankrupt && onInitiateTrade && (
                 <button
                   type="button"
@@ -80,6 +96,13 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
           </div>
         </div>
 
+        {onToggleManaged && <button type="button" disabled={player.isBankrupt}
+          aria-label={`P${getPlayerShortBadge(player)}${isManaged ? '取消托管' : '托管'}`}
+          onClick={onToggleManaged}
+          className="shrink-0 px-2 py-1 rounded-lg border border-amber-500/40 bg-slate-800 text-amber-200 text-[10px] font-bold hover:bg-slate-700 disabled:opacity-30">
+          {isManaged ? '取消托管' : '托管'}
+        </button>}
+
         {player.getOutOfJailCards > 0 && (
           <span className="text-sky-400 font-semibold text-[10px] px-1.5 py-0.5 rounded bg-sky-950/40 border border-sky-800/50">
             🎫 出狱卡 x{player.getOutOfJailCards}
@@ -92,13 +115,13 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
         <div className="bg-slate-950/70 rounded-xl p-2.5 border border-slate-800 text-center flex flex-col justify-center">
           <span className="text-[11px] font-bold text-slate-400">现金余额</span>
           <span className={`font-black text-xl ${player.cash < pendingDebtAmount ? 'text-rose-400' : 'text-emerald-400'} mt-0.5 tracking-tight`}>
-            {formatCurrency(player.cash - pendingDebtAmount)}
+            <AnimatedMoney value={player.cash - pendingDebtAmount} />
           </span>
         </div>
         <div className="bg-slate-950/70 rounded-xl p-2.5 border border-slate-800 text-center flex flex-col justify-center">
           <span className="text-[11px] font-bold text-slate-400">净资产</span>
           <span className="font-black text-xl text-amber-300 mt-0.5 tracking-tight">
-            {formatCurrency(totalAsset)}
+            <AnimatedMoney value={totalAsset} />
           </span>
         </div>
       </div>

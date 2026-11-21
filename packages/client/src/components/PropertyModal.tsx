@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
-import { TileRuntimeState, PlayerState, MonopolyEngine, getTile } from '@monopoly/core';
-import { COLOR_GROUP_PALETTE, formatCurrency } from '../utils/boardLayout.js';
+import { TileRuntimeState, PlayerState, MonopolyEngine, getTile, calculateMortgageValue, getMortgagePrincipal, calculateUnmortgageCost } from '@monopoly/core';
+import { COLOR_GROUP_PALETTE, formatCurrency, getPlayerShortBadge } from '../utils/boardLayout.js';
 
 interface PropertyModalProps {
   tileId: number;
@@ -51,6 +51,7 @@ export const PropertyModal: React.FC<PropertyModalProps> = ({
   tileId,
   tiles,
   engine,
+  players,
   onClose,
 }) => {
   const def = getTile(tileId);
@@ -60,8 +61,8 @@ export const PropertyModal: React.FC<PropertyModalProps> = ({
   const currentHouses = runtime?.houses || 0;
   const isMortgaged = !!runtime?.isMortgaged;
 
-  // 抵押价格 (买价 50%)
-  const mortgagePrice = def.mortgageValue || Math.floor((def.price || 0) * 0.5);
+  const mortgagePrice = isMortgaged?getMortgagePrincipal(def,runtime):calculateMortgageValue(def,currentHouses);
+  const owner=players.find(p=>p.id===runtime?.ownerId);
 
   // 监听 Escape 键快速关闭弹窗
   useEffect(() => {
@@ -177,6 +178,10 @@ export const PropertyModal: React.FC<PropertyModalProps> = ({
 
         {/* 内部卡片内容 */}
         <div className="p-4 flex flex-col gap-3 text-slate-800">
+          {def.price!==undefined&&<div data-testid="deed-ownership" className="text-xs text-center text-slate-600 font-semibold">
+            {owner?`P${getPlayerShortBadge(owner)} 所有${owner.teamId?` · ${owner.teamId}队`:''}`:'无主地'}
+            {isMortgaged&&<span className="block mt-1 text-rose-700">建筑冻结 · 暂停收租 · 赎回 {formatCurrency(calculateUnmortgageCost(def,runtime))}</span>}
+          </div>}
           {/* 分支 1：功能格（起点、监狱、停车场、前往监狱）说明作用，不展示租金与抵押价格 */}
           {isFunctional && (
             <div className="flex flex-col gap-2.5 text-sm leading-relaxed text-slate-700">

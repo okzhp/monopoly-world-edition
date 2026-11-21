@@ -16,7 +16,8 @@
     "simulate": "npm run simulate:core",
     "test:core": "npm --workspace=@monopoly/core run test",
     "simulate:core": "npm --workspace=@monopoly/core run simulate",
-    "build:core": "npm --workspace=@monopoly/core run build"
+    "build:core": "npm --workspace=@monopoly/core run build",
+    "simulate:balance": "npm run build:core && esbuild packages/client/test/balance-simulation.ts --bundle --platform=node --format=esm --outfile=tmp/balance-current.mjs && node tmp/balance-current.mjs"
   },
   "keywords": [
     "monopoly",

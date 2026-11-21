@@ -35,6 +35,7 @@ export function drawBoardArtwork(
   y: number,
   width: number,
   height: number,
+  goSalaryLabel?:string,
 ): boolean {
   const image = loadedArtwork.get(type);
   if (!image) return false;
@@ -59,6 +60,12 @@ export function drawBoardArtwork(
     ctx.drawImage(image, x, y, width, height);
   } else {
     ctx.drawImage(image, x + (width - drawWidth) / 2, y + (height - drawHeight) / 2, drawWidth, drawHeight);
+  }
+  if(type==='GO'&&goSalaryLabel){
+    // Replace the amount baked into the source artwork with the live denomination.
+    ctx.fillStyle='#f4d864';ctx.beginPath();ctx.roundRect(x+width*.28,y+height*.52,width*.69,height*.22,3);ctx.fill();
+    ctx.fillStyle='#622b14';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font=`bold ${Math.max(14,width*.12)}px sans-serif`;
+    ctx.fillText(goSalaryLabel,x+width*.625,y+height*.63);
   }
   ctx.restore();
   return true;

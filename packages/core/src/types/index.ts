@@ -40,7 +40,7 @@ export interface TileDefinition {
   readonly price?: number;          // 购买价格（货币单位）
   readonly rentTiers?: readonly [number, number, number, number, number, number]; // [基础租金, 1房, 2房, 3房, 4房, 地标大厦]
   readonly houseCost?: number;      // 单栋加盖/地标升级成本
-  readonly mortgageValue?: number;  // 抵押现值（通常为买价 50%）
+  readonly mortgageValue?: number;  // 空地基础抵押值；完整报价使用calculateMortgageValue
   readonly taxAmount?: number;      // 税额
   readonly description?: string;    // 功能格补充说明
 }
@@ -53,6 +53,7 @@ export interface TileRuntimeState {
   ownerId: string | null;           // 拥有者玩家 ID（null 为无主地）
   houses: number;                   // 0: 空地, 1~4: 房屋, 5: 地标大厦(Hotel/Landmark)
   isMortgaged: boolean;             // 是否已抵押
+  mortgagePrincipal?: number;       // 实际抵押本金，包含当时的建筑价值；赎回/过户保留
 }
 
 /**
@@ -82,7 +83,7 @@ export interface GameConfig {
   playerCount: number;              // 2 ~ 4 人
   gameMode: GameMode;               // 个人对战或四人 2v2
   turnTimeoutSeconds: number;       // 回合思考限时：15s / 30s / 60s / 0(无限)
-  startingCash: number;             // 初始资金：默认 15,000,000（或经典 1500）
+  startingCash: number;             // 初始资金：默认 8,000,000（显示 $800）
   salaryAmount: number;             // 经过起点薪资（默认 2,000,000 或 200）
   doubleSalaryOnGo: boolean;        // 房规：精准落入起点薪资翻倍
   victoryCondition:

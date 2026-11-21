@@ -31,7 +31,7 @@ export const GameSetupModal: React.FC<GameSetupModalProps> = ({
     ]
   );
 
-  const [startingCash, setStartingCash] = useState<number>(DEFAULT_GAME_CONFIG.startingCash);
+  const startingCash = DEFAULT_GAME_CONFIG.startingCash;
   const [mandatoryAuction, setMandatoryAuction] = useState<boolean>(DEFAULT_GAME_CONFIG.mandatoryAuction);
   const [freeParkingPool, setFreeParkingPool] = useState<boolean>(DEFAULT_GAME_CONFIG.freeParkingPool);
   const [doubleSalaryOnGo, setDoubleSalaryOnGo] = useState<boolean>(DEFAULT_GAME_CONFIG.doubleSalaryOnGo);
@@ -288,27 +288,26 @@ export const GameSetupModal: React.FC<GameSetupModalProps> = ({
                 <span className="text-slate-400 block mb-1">初始资金：</span>
                 <select
                   value={startingCash}
-                  onChange={(e) => setStartingCash(Number(e.target.value))}
+                  aria-label="初始资金"
+                  disabled
                   className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-slate-200 font-semibold focus:outline-none"
                 >
-                  <option value={10_000_000}>$1000 (紧缩)</option>
-                  <option value={15_000_000}>$1500 (经典标准)</option>
-                  <option value={20_000_000}>$2000 (充裕)</option>
-                  <option value={30_000_000}>$3000 (豪绅)</option>
+                  <option value={8_000_000}>$800</option>
                 </select>
               </div>
 
               <div>
                 <span className="text-slate-400 block mb-1">
-                  回合思考限时 <span className="text-[10px] text-amber-400/90 font-medium">(超时自动行动)</span>：
+                  回合思考限时 <span className="text-[10px] text-amber-400/90 font-medium">(超时进入托管)</span>：
                 </span>
                 <select
                   value={turnTimeoutSeconds}
+                  aria-label="回合思考时长"
                   onChange={(e) => setTurnTimeoutSeconds(Number(e.target.value))}
                   className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-slate-200 font-semibold focus:outline-none"
                 >
-                  <option value={15}>15 秒 (紧张刺激)</option>
-                  <option value={30}>30 秒 (标准推荐)</option>
+                  <option value={15}>15 秒 (默认)</option>
+                  <option value={30}>30 秒</option>
                   <option value={60}>60 秒 (深思熟虑)</option>
                   <option value={0}>无限制 (随心而动)</option>
                 </select>
