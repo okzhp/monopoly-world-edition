@@ -11,7 +11,11 @@ import {
   CardDeckType,
 } from '@monopoly/core';
 import { BoardCanvas } from './components/BoardCanvas.js';
-import { PresentationSettings } from './components/PresentationSettings.js';
+import { FullscreenOverlay } from './components/FullscreenOverlay.js';
+import { useGameFullscreen } from './utils/gameFullscreen.js';
+import { BgmAudio, BgmControls } from './components/BgmControls.js';
+import { useBgm } from './utils/bgm.js';
+import { DEFAULT_BGM_ID, isBgmId, type BgmId } from '@monopoly/protocol';
 import { LandscapeGuard } from './components/LandscapeGuard.js';
 import { MOBILE_ADAPTATION_ENABLED } from './utils/presentation.js';
 import { DiceView } from './components/DiceView.js';
@@ -39,7 +43,12 @@ const INITIAL_PLAYERS: PlayerSetupConfig[] = [
   { id: 'p2', name: '电脑 2 (AI)', isAI: true, color: '#3b82f6' },
 ];
 
-export const App: React.FC = () => {
+export const App: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
+  const fullscreen = useGameFullscreen();
+  const [bgmId, setBgmId] = useState<BgmId>(() => {
+    try { const saved = localStorage.getItem('world-tour-local-bgm'); return isBgmId(saved) ? saved : DEFAULT_BGM_ID; } catch { return DEFAULT_BGM_ID; }
+  });
+  useEffect(() => { try { localStorage.setItem('world-tour-local-bgm', bgmId); } catch {} }, [bgmId]);
   const [engine, setEngine] = useState<MonopolyEngine>(() => {
     // 需求 12：当前的几个默认设置改为默认关闭
     const eng = new MonopolyEngine(INITIAL_PLAYERS, {
@@ -113,6 +122,7 @@ export const App: React.FC = () => {
   const diceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [countdown, setCountdown] = useState<{ actorId: string; seconds: number } | null>(null);
   const [isGamePaused, setIsGamePaused] = useState(false);
+  const bgm = useBgm(bgmId, true, isGamePaused);
   const [portraitGuard,setPortraitGuard]=useState(false);
   const [cardModalDeck, setCardModalDeck] = useState<CardDeckType | null>(null);
   const pauseClockRef = useRef(false);
@@ -706,9 +716,12 @@ export const App: React.FC = () => {
   );
 
   return (
-    <div data-game-paused={isGamePaused || portraitGuard} className={`flex flex-col h-screen w-screen overflow-hidden bg-slate-950 font-sans ${MOBILE_ADAPTATION_ENABLED ? 'mobile-ui' : ''}`}>
+    <div ref={fullscreen.ref} data-game-fullscreen={fullscreen.active} data-game-paused={isGamePaused || portraitGuard} className={`game-screen flex flex-col h-screen w-screen overflow-hidden bg-slate-950 font-sans ${MOBILE_ADAPTATION_ENABLED ? 'mobile-ui' : ''}`}>
       {/* 顶部状态与控制栏 */}
       <GameHeader
+        onExit={onExit}
+        onFullscreen={fullscreen.toggle}
+        bgmControls={<BgmControls player={bgm} onChange={setBgmId}/>}
         round={snapshot.round}
         freeParkingPool={snapshot.freeParkingPool}
         builtHouses={engine.getTotalBuiltHouses()}
@@ -722,7 +735,8 @@ export const App: React.FC = () => {
         onTogglePause={() => setIsGamePaused((prev) => !prev)}
       />
 
-      <PresentationSettings />
+      <BgmAudio player={bgm}/>
+      <FullscreenOverlay active={fullscreen.active} error={fullscreen.error} onExit={fullscreen.toggle}><BgmControls player={bgm} onChange={setBgmId}/></FullscreenOverlay>
       {MOBILE_ADAPTATION_ENABLED && <LandscapeGuard onChange={setPortraitGuard}/>}
       <nav className="mobile-player-strip" aria-label="玩家概览">{snapshot.players.map(p => <button key={p.id} style={{borderColor:p.color}} onClick={() => setMobilePlayer(v => v === p.id ? null : p.id)} aria-label={`查看P${getPlayerShortBadge(p)}玩家信息`}><b>P{getPlayerShortBadge(p)}</b><span>{formatCurrency(p.cash)}</span>{managedPlayerIds.has(p.id) && !p.isAI ? ' 🤖' : ''}</button>)}</nav>
       {mobilePlayer && <div className="mobile-player-detail"><button className="sheet-close" onClick={() => setMobilePlayer(null)}>关闭玩家信息 ×</button>{renderPlayerCard(snapshot.players.find(p => p.id === mobilePlayer) || currentPlayer)}</div>}

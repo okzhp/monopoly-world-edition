@@ -7,12 +7,13 @@ interface PlayerCardProps {
   player: PlayerState;
   isCurrentTurn: boolean;
   tiles: readonly TileRuntimeState[];
-  engine: MonopolyEngine;
+  engine: Pick<MonopolyEngine, 'config'>;
   onSelectProperty?: (tileId: number) => void;
   onInitiateTrade?: (playerId: string) => void;
   pendingDebtAmount?: number;
   isManaged?: boolean;
   onToggleManaged?: () => void;
+  managedDisabled?: boolean;
   onHighlightChange?: (id:string|null)=>void;
 }
 
@@ -25,6 +26,7 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
   pendingDebtAmount = 0,
   isManaged = false,
   onToggleManaged,
+  managedDisabled = false,
   onHighlightChange,
 }) => {
   const totalAsset = player.cash-pendingDebtAmount+player.properties.reduce((sum,id)=>sum+(tiles[id]?.isMortgaged?0:calculateMortgageValue(getTile(id),tiles[id]?.houses??0)),0);
@@ -96,7 +98,7 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
           </div>
         </div>
 
-        {onToggleManaged && <button type="button" disabled={player.isBankrupt}
+        {onToggleManaged && <button type="button" disabled={player.isBankrupt || managedDisabled}
           aria-label={`P${getPlayerShortBadge(player)}${isManaged ? '取消托管' : '托管'}`}
           onClick={onToggleManaged}
           className="shrink-0 px-2 py-1 rounded-lg border border-amber-500/40 bg-slate-800 text-amber-200 text-[10px] font-bold hover:bg-slate-700 disabled:opacity-30">

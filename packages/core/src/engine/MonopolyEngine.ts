@@ -31,7 +31,7 @@ import {
   getMortgagePrincipal,
   calculateUnmortgageCost,
 } from '../board/index.js';
-import { CardDeckManager } from '../cards/index.js';
+import { CardDeckManager, type CardDeckSave } from '../cards/index.js';
 import { DiceRoller } from './dice.js';
 
 export interface EngineInitPlayer {
@@ -61,6 +61,12 @@ export interface GameStateSnapshot {
   debtQueue?: DebtState[];
   activeTrade: TradeProposal | null;
   assetHistory: RoundAssetRecord[];
+}
+/** Private server storage. Never broadcast this object to clients. */
+export interface EngineSave {
+  version: 1; config: GameConfig; snapshot: GameStateSnapshot; cards: CardDeckSave;
+  pendingMove: { playerId: string; steps: number; diceSum: number } | null;
+  eventSeq: number; events: GameEvent[];
 }
 
 /**
@@ -2834,5 +2840,30 @@ export class MonopolyEngine {
       activeTrade: this.activeTrade ? JSON.parse(JSON.stringify(this.activeTrade)) : null,
       assetHistory: JSON.parse(JSON.stringify(this.assetHistory)),
     };
+  }
+
+  public exportState(): EngineSave {
+    const lastStart = [...this.eventHistory].reverse().find(e => e.type === 'TURN_START');
+    const events = this.eventHistory.slice(-256);
+    if (lastStart && !events.some(e => e.seq === lastStart.seq)) events.unshift(lastStart);
+    return JSON.parse(JSON.stringify({ version: 1, config: this.config, snapshot: this.getSnapshot(), cards: this.cardDeck.exportState(), pendingMove: this.pendingMoveAfterDebtClear, eventSeq: this.eventSeq, events }));
+  }
+
+  public static restoreState(save: EngineSave, rng?: () => number): MonopolyEngine {
+    if (save.version !== 1 || save.snapshot.tiles.length !== 40) throw new Error('不支持的引擎存档');
+    const data = JSON.parse(JSON.stringify(save)) as EngineSave, s = data.snapshot;
+    if (!s.players.every(p => Number.isSafeInteger(p.cash)) || !s.tiles.every((t, i) => t.id === i && Number.isInteger(t.houses) && t.houses >= 0 && t.houses <= 5)) throw new Error('损坏的引擎存档');
+    const engine = new MonopolyEngine(s.players, data.config, rng);
+    engine.players = s.players; engine.tiles = s.tiles; engine.currentPlayerIndex = s.currentTurnIndex;
+    engine.currentRound = s.round; engine.turnPhase = s.turnPhase; engine.freeParkingPoolAmount = s.freeParkingPool;
+    engine.lastRollResult = s.lastRoll; engine.mustRollAgain = s.mustRollAgain; engine.consecutiveDoubles = s.consecutiveDoubles;
+    engine.winner = s.winner; engine.winnerTeamId = s.winnerTeamId; engine.auctionState = s.auction;
+    engine.pendingDebt = s.pendingDebt; engine.debtQueue = s.debtQueue ?? []; engine.pendingMoveAfterDebtClear = data.pendingMove;
+    engine.activeTrade = s.activeTrade; engine.assetHistory = s.assetHistory; engine.eventSeq = data.eventSeq;
+    engine.eventHistory = data.events; engine.cardDeck.restoreState(data.cards);
+    const held = s.players.flatMap(p => (p.heldJailCards ?? []).map(c => c.id));
+    const ids = [...data.cards.chance, ...data.cards.chest, ...held];
+    if (new Set(ids).size !== 32 || ids.length !== 32) throw new Error('存档卡牌不守恒');
+    return engine;
   }
 }

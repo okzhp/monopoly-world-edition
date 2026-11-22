@@ -3,7 +3,6 @@ import { createSampleScene, type SampleScene } from './createSampleScene.js';
 import { initialSample, PLAYER_COLORS, SAMPLE_TILES, sampleReducer } from './sampleState.js';
 import { formatCurrency } from '../utils/boardLayout.js';
 import { AnimatedMoney } from '../components/AnimatedMoney.js';
-import { PresentationSettings } from '../components/PresentationSettings.js';
 import { soundFx } from '../utils/audio.js';
 import './sample.css';
 
@@ -51,6 +50,6 @@ export default function MapSample(){
         </section>
         <div className="sample-footnote"><p>独立视觉样板 · 不影响完整对局</p><p>建筑升级为免费预览；事件、租金与回合尚未接入。到达第 8 格即停。</p><button onClick={()=>dispatch({type:'reset'})}>↻ 重置样板</button></div>
       </aside>
-    </div><PresentationSettings/>
+    </div>
   </main>;
 }

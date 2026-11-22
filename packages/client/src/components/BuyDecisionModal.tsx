@@ -61,7 +61,7 @@ export const BuyDecisionModal: React.FC<BuyDecisionModalProps> = ({
   const themeHeader = palette?.bg || (tile.type === 'UTILITY' ? '#0f766e' : '#1d4ed8');
 
   return (
-    <div className="fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+    <div role="dialog" aria-modal="true" aria-label={`购买${tile.name}`} className="fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
       {/* 卡片主体：外框与底色与 PropertyModal 完全一致 (浅蓝紫底色 #eef2ff，色组主题外框) */}
       <div
         className="rounded-3xl overflow-hidden shadow-2xl flex flex-col w-full max-w-[360px] border-4 transition-transform relative"

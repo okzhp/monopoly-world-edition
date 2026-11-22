@@ -4,15 +4,19 @@ import { COLOR_GROUP_PALETTE, formatCurrency, formatFullCurrency, getPlayerShort
 import { soundFx } from '../utils/audio.js';
 
 interface GameOverModalProps {
+  restartDisabled?: boolean;
+  restartLabel?: string;
   winner: PlayerState | null;
   players: readonly PlayerState[];
-  engine: MonopolyEngine;
+  engine: Pick<MonopolyEngine, 'getSnapshot' | 'getAssetHistory' | 'calculateTotalAsset' | 'calculateTeamAsset'>;
   onRestart: () => void;
 }
 
 type TabType = 'CHART' | 'PROPERTIES' | 'LEADERBOARD';
 
 export const GameOverModal: React.FC<GameOverModalProps> = ({
+  restartDisabled = false,
+  restartLabel,
   winner,
   players,
   engine,
@@ -422,9 +426,10 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
         <div className="p-4 bg-slate-950/80 border-t border-slate-800">
           <button
             onClick={onRestart}
+            disabled={restartDisabled}
             className="w-full py-3 rounded-2xl font-black bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-slate-950 shadow-lg shadow-amber-500/20 active:scale-95 transition text-sm flex items-center justify-center gap-2"
           >
-            <span>开启新一轮世界之旅</span>
+            <span>{restartLabel ?? '开启新一轮世界之旅'}</span>
             <span>🚀</span>
           </button>
         </div>

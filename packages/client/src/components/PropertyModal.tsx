@@ -7,7 +7,7 @@ interface PropertyModalProps {
   tiles: readonly TileRuntimeState[];
   players: readonly PlayerState[];
   currentPlayerId: string;
-  engine: MonopolyEngine;
+  engine: Pick<MonopolyEngine, 'config'>;
   onClose: () => void;
   onBuildHouse?: (tileId: number) => void;
   onSellHouse?: (tileId: number) => void;

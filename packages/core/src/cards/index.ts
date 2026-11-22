@@ -1,6 +1,7 @@
 import { CardDefinition, CardDeckType } from '../types/index.js';
 import { CHANCE_CARDS, COMMUNITY_CHEST_CARDS } from './cardsData.js';
 export { CHANCE_CARDS, COMMUNITY_CHEST_CARDS };
+export interface CardDeckSave { chance: string[]; chest: string[]; remaining: { CHANCE: number; COMMUNITY_CHEST: number } }
 
 /** Played cards return to the bottom. Only after a complete pass is the whole
  * available deck shuffled; held jail cards stay outside until actually returned. */
@@ -46,5 +47,17 @@ export class CardDeckManager {
       chestRemaining: this.remaining.COMMUNITY_CHEST,
       chestDiscarded: this.chestDrawPile.length - this.remaining.COMMUNITY_CHEST,
     };
+  }
+  public exportState(): CardDeckSave {
+    return { chance: this.chanceDrawPile.map(c => c.id), chest: this.chestDrawPile.map(c => c.id), remaining: { ...this.remaining } };
+  }
+  public restoreState(state: CardDeckSave): void {
+    const restore = (ids: string[], cards: readonly CardDefinition[], count: number) => {
+      if (!Array.isArray(ids) || new Set(ids).size !== ids.length || !Number.isInteger(count) || count < 0 || count > ids.length) throw new Error('无效的牌堆存档');
+      return ids.map(id => { const card = cards.find(c => c.id === id); if (!card) throw new Error('存档包含未知卡牌'); return card; });
+    };
+    const chance = restore(state.chance, CHANCE_CARDS, state.remaining.CHANCE);
+    const chest = restore(state.chest, COMMUNITY_CHEST_CARDS, state.remaining.COMMUNITY_CHEST);
+    this.chanceDrawPile = chance; this.chestDrawPile = chest; this.remaining = { ...state.remaining };
   }
 }

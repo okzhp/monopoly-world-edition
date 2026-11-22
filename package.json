@@ -7,9 +7,9 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "npm run test:core && npm run test:client",
-    "build": "npm run build:core && npm run build:client",
-    "dev": "npm --workspace=@monopoly/client run dev",
+    "test": "npm run test:core && npm run test:server && npm run test:client",
+    "build": "npm run build:core && npm run build:protocol && npm run build:server && npm run build:client",
+    "dev": "npm run build:core && npm run build:protocol && npm run build:server && node scripts/dev.mjs",
     "dev:client": "npm --workspace=@monopoly/client run dev",
     "build:client": "npm --workspace=@monopoly/client run build",
     "test:client": "npm --workspace=@monopoly/client run test",
@@ -17,7 +17,13 @@
     "test:core": "npm --workspace=@monopoly/core run test",
     "simulate:core": "npm --workspace=@monopoly/core run simulate",
     "build:core": "npm --workspace=@monopoly/core run build",
-    "simulate:balance": "npm run build:core && esbuild packages/client/test/balance-simulation.ts --bundle --platform=node --format=esm --outfile=tmp/balance-current.mjs && node tmp/balance-current.mjs"
+    "simulate:balance": "npm run build:core && esbuild packages/client/test/balance-simulation.ts --bundle --platform=node --format=esm --outfile=tmp/balance-current.mjs && node tmp/balance-current.mjs",
+    "build:protocol": "npm --workspace=@monopoly/protocol run build",
+    "build:server": "npm --workspace=@monopoly/server run build",
+    "dev:server": "npm --workspace=@monopoly/server run start",
+    "test:server": "npm run build:core && npm run build:protocol && npm run build:server && npm --workspace=@monopoly/server run test",
+    "start": "npm --workspace=@monopoly/server run start",
+    "test:browser": "npm run build && node packages/server/test/browser.mjs"
   },
   "keywords": [
     "monopoly",

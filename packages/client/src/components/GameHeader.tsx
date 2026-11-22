@@ -4,6 +4,9 @@ import { formatCurrency } from '../utils/boardLayout.js';
 import { soundFx } from '../utils/audio.js';
 
 interface GameHeaderProps {
+  onExit?: () => void;
+  onFullscreen?: () => void;
+  bgmControls?: React.ReactNode;
   round: number;
   freeParkingPool: number;
   builtHouses: number;
@@ -18,6 +21,9 @@ interface GameHeaderProps {
 }
 
 export const GameHeader: React.FC<GameHeaderProps> = ({
+  onExit,
+  onFullscreen,
+  bgmControls,
   round,
   freeParkingPool,
   builtHouses,
@@ -41,6 +47,7 @@ export const GameHeader: React.FC<GameHeaderProps> = ({
     <header className="w-full bg-slate-900/80 backdrop-blur-md border-b border-slate-800 px-4 py-2.5 flex items-center justify-between text-xs text-slate-300 select-none z-20">
       {/* 标题与轮数 */}
       <div className="flex items-center gap-3">
+        {onExit && <button onClick={onExit} className="rounded px-2 py-1 bg-slate-800">返回首页</button>}
         <div className="flex items-center gap-2">
           <span className="text-xl">🌍</span>
           <span className="font-black text-sm tracking-wide bg-gradient-to-r from-amber-400 to-amber-200 bg-clip-text text-transparent">
@@ -69,6 +76,7 @@ export const GameHeader: React.FC<GameHeaderProps> = ({
 
       {/* 控制与开关 */}
       <div className="flex items-center gap-2">
+        {bgmControls}
         {/* 速度切换 */}
         <div className="flex rounded-lg bg-slate-800 p-0.5 border border-slate-700">
           <button
@@ -134,6 +142,8 @@ export const GameHeader: React.FC<GameHeaderProps> = ({
         >
           📜 动态日志
         </button>
+
+        {onFullscreen && <button type="button" onClick={onFullscreen} aria-label="进入全屏" className="px-2.5 py-1.5 rounded-lg font-bold border border-slate-700 bg-slate-800 hover:bg-slate-700 active:translate-y-px transition text-[11px]">⛶ 全屏</button>}
 
         {/* 新游戏 / 配置 */}
         <button

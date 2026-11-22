@@ -11,6 +11,8 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.requestAnimationFrame = () => 0;
 globalThis.cancelAnimationFrame = () => {};
 dom.window.HTMLCanvasElement.prototype.getContext = () => null;
+dom.window.HTMLMediaElement.prototype.play = () => Promise.resolve();
+dom.window.HTMLMediaElement.prototype.pause = () => {};
 
 const output = new URL('./.generated-dom-test.mjs', import.meta.url);
 try {

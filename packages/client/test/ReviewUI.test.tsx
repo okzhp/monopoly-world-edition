@@ -329,7 +329,7 @@ try {
   assert.equal(mortgageActions.nextElementSibling, rollDiceBtn, 'Mortgage and redeem buttons are directly adjacent to roll dice button');
 
   // 验证本地模式暂停与继续游戏功能
-  const pauseBtn = button('暂停');
+  const pauseBtn = container.querySelector<HTMLButtonElement>('[aria-label="暂停游戏"]')!;
   assert.ok(pauseBtn, 'Pause button is visible in header');
   await act(() => pauseBtn.click());
   assert.ok(container.querySelector('[role="dialog"][aria-label="游戏已暂停"]'), 'Pause modal opens');

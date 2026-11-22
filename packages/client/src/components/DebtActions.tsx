@@ -4,7 +4,7 @@ import { formatCurrency } from '../utils/boardLayout.js';
 
 /** Debt management stays on the board, with the actual debtor as operator. */
 export const DebtActions: React.FC<{
-  engine: MonopolyEngine; debt: DebtState; player: PlayerState; disabled: boolean;
+  engine: Pick<MonopolyEngine, 'getTileRuntime' | 'canSellHouse' | 'canMortgageProperty'>; debt: DebtState; player: PlayerState; disabled: boolean;
   onMortgage: (id: number) => void; onSellHouse: (id: number) => void;
   onResolve: () => void;
 }> = ({ engine, debt, player, disabled, onMortgage, onSellHouse, onResolve }) => {

@@ -5,13 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "pretest": "npm --workspace=@monopoly/core run build",
+    "pretest": "npm --workspace=@monopoly/core run build && npm --workspace=@monopoly/protocol run build",
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test": "node --experimental-strip-types test/LocalAI.test.ts && node --experimental-strip-types test/UI_Review_Fixes.test.ts && node --experimental-strip-types test/reverify_phase3.ts && node --experimental-strip-types test/Phase4_Client.test.ts && node --experimental-strip-types test/reverify_phase4.ts && node test/run-dom-tests.mjs"
   },
   "dependencies": {
     "@monopoly/core": "*",
+    "@monopoly/protocol": "*",
+    "socket.io-client": "^4.8.4",
     "three": "^0.187.0"
   },
   "devDependencies": {

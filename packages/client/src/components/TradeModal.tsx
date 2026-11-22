@@ -10,11 +10,12 @@ import {
 import { COLOR_GROUP_PALETTE, formatCurrency, formatFullCurrency, toDisplayMoney, fromDisplayMoney } from '../utils/boardLayout.js';
 
 interface TradeModalProps {
+  embedded?: boolean;
   currentPlayer: PlayerState;
   viewingPlayerId?: string; // P0-B: 支持热座切换视角玩家 ID
   players: readonly PlayerState[];
   tiles: readonly TileRuntimeState[];
-  engine: MonopolyEngine;
+  engine: Pick<MonopolyEngine, 'canOfferPropertyForTrade' | 'validateTradeProposal'>;
   activeTrade: TradeProposal | null;
   initialTargetPlayerId?: string;
   onClose: () => void;
@@ -37,6 +38,7 @@ interface TradeModalProps {
 }
 
 export const TradeModal: React.FC<TradeModalProps> = ({
+  embedded = false,
   currentPlayer,
   viewingPlayerId,
   players,
@@ -235,7 +237,7 @@ export const TradeModal: React.FC<TradeModalProps> = ({
   if (isWaiting) {
     const receiver = players.find((p) => p.id === activeTrade.receiverId);
     return (
-      <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-50 flex items-center justify-center p-4 animate-in fade-in duration-200">
+      <div className={embedded ? "network-trade-sheet" : "fixed inset-0 bg-slate-950/80 backdrop-blur-md z-50 flex items-center justify-center p-4 animate-in fade-in duration-200"}>
         <div className="bg-slate-900 border border-amber-500/50 rounded-3xl w-full max-w-md overflow-hidden shadow-2xl p-6 text-center text-slate-100 space-y-4">
           <div className="text-4xl animate-pulse">⏳</div>
           <h2 className="text-xl font-black text-amber-400">交易提议已发出</h2>
@@ -280,7 +282,7 @@ export const TradeModal: React.FC<TradeModalProps> = ({
   if (isIncoming && !isCounterMode) {
     const sender = players.find((p) => p.id === activeTrade.senderId);
     return (
-      <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-50 flex items-center justify-center p-4 animate-in fade-in duration-200">
+      <div className={embedded ? "network-trade-sheet" : "fixed inset-0 bg-slate-950/80 backdrop-blur-md z-50 flex items-center justify-center p-4 animate-in fade-in duration-200"}>
         <div className="bg-slate-900 border border-amber-500/60 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
           {/* 头部 */}
           <div className="bg-gradient-to-r from-amber-600 to-yellow-600 p-5 text-slate-950 flex items-center justify-between">
@@ -429,7 +431,7 @@ export const TradeModal: React.FC<TradeModalProps> = ({
 
   // 3. 发起新交易提议 / 还价提议编辑视图
   return (
-    <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-50 flex items-center justify-center p-4 animate-in fade-in duration-200">
+    <div className={embedded ? "network-trade-sheet" : "fixed inset-0 bg-slate-950/80 backdrop-blur-md z-50 flex items-center justify-center p-4 animate-in fade-in duration-200"}>
       <div className="bg-slate-900 border border-slate-700/90 rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[92vh]">
         {/* 顶部标题 */}
         <div className="bg-gradient-to-r from-amber-600 to-yellow-600 p-4 text-slate-950 flex items-center justify-between">
