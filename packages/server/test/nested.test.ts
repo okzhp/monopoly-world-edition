@@ -56,9 +56,13 @@ debtor.properties.push(8); engine.getTileRuntime(8).ownerId = debtor.id; debtor.
 assert.equal(room.context()!.playerId, receiver.id); assert.notEqual(engine.getCurrentPlayer().id, receiver.id);
 no(rpc(senderSession, 'MORTGAGE', { tileId: 8 }));
 room = service.roomFor(senderSession)!; engine = room.engine!;
-ok(rpc(receiverSession, 'MORTGAGE', { tileId: 8 })); ok(rpc(receiverSession, 'RESOLVE_DEBT'));
+const creditorCash = engine.getPlayer(sender.id)!.cash;
+ok(rpc(receiverSession, 'MORTGAGE', { tileId: 8 }));
 assert.equal(engine.getDebtState(), null);
 assert.equal(engine.getTileRuntime(8).isMortgaged, true);
+assert.equal(engine.getPlayer(sender.id)!.cash, creditorCash, 'Bank debts do not pay the current turn player');
+assert.equal(rpc(receiverSession, 'RESOLVE_DEBT').ok, false, 'Debt is already settled in the mortgage command');
+room = service.roomFor(senderSession)!; engine = room.engine!;
 
 // Server presentation intervals pause the decision clock and reject premature actions.
 (service as unknown as { presentationScale: number }).presentationScale = 1;
@@ -66,8 +70,34 @@ assert.equal(engine.getTileRuntime(8).isMortgaged, true);
 ok(rpc(senderSession, 'ROLL'));
 const end = room.state.notBefore; assert(end > now);
 const decision = room.context()!;
-now = end - 1; service.tick(); assert.equal(room.state.budgets[decision.key], 15000);
+now = end - 1; service.tick(); assert.equal(room.state.budgets[decision.key], room.state.config.turnTimeoutSeconds*1000);
 no(rpc(senderSession, 'END')); room = service.roomFor(senderSession)!;
-now = end + 1000; service.tick(); assert.equal(room.state.budgets[room.context()!.key], 14000);
+now = end + 1000; service.tick(); assert.equal(room.state.budgets[room.context()!.key], room.state.config.turnTimeoutSeconds*1000-1000);
+// The authoritative tick uses the same immediate-bail policy for AI and human takeover.
+for (const takeover of [false, true]) for (const cash of [999_999, 1_000_000, 1_000_001]) {
+  const jailStore = new Store(':memory:'), jailService = new RoomService(jailStore, () => 100_000, 0);
+  try {
+    const session = jailStore.authenticate().session.id;
+    const call = (type: string, payload: Record<string, unknown> = {}) => {
+      const r = jailService.roomFor(session);
+      const result = jailService.command(session, { id: randomUUID(), seq: jailStore.session(session).seq + 1, type, payload,
+        roomId: r?.state.id, configRevision: r?.state.configRevision, decisionId: r ? `${r.state.gameId}:${r.state.decisionSerial}` : undefined });
+      assert.equal(result.ok,true,result.error);
+    };
+    call('CREATE',{capacity:2});call('ADD_AI',{seat:1});call('START');
+    const r=jailService.roomFor(session)!,e=r.engine!;
+    if(takeover)call('MANAGED',{enabled:true});
+    else (e as any).currentPlayerIndex=1;
+    const p=e.getCurrentPlayer();
+    Object.assign(p,{inJail:true,position:10,jailTurns:0,cash});
+    e.diceRoller.enqueueRoll(1,2);r.sample(100_000,true);r.frames=[];
+    jailService.tick();
+    const snapshot=r.public(100_000).game!,updated=snapshot.players.find(q=>q.id===p.id)!;
+    assert.equal(r.state.config.bailCost,1_000_000);
+    assert.equal(updated.inJail,cash<=1_000_000);
+    assert.equal(updated.cash,cash>1_000_000?cash-1_000_000:cash);
+    assert.equal(e.getEventHistory().some(ev=>ev.type==='DICE_ROLLED'),cash<=1_000_000,'Pay first above $100; do not roll until the next step');
+  } finally { jailStore.close(); }
+}
 store.close();
 console.log('✅ Nested authority: trade/counter identities, auction bidder, passive debt owner, invalid amounts and server presentation clock');

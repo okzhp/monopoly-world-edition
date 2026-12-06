@@ -9,6 +9,14 @@ import { allied, cashBuffer, propertyMultiplier, purchaseBudget, chooseLiquidati
  * 提供合理的单机博弈决策：投骰、买地、理性竞拍、落点自动建房、债务自救、智能交易
  */
 export class MonopolyAI {
+  /** 本地动画控制器与服务端共用出狱决策；余额严格大于保释金时优先付费。 */
+  public static getJailReleaseAction(engine: MonopolyEngine): 'BAIL' | 'JAIL_CARD' | null {
+    const player = engine.getCurrentPlayer();
+    if (engine.getTurnPhase() !== 'TURN_START' || !player.inJail) return null;
+    if (player.cash > engine.config.bailCost) return 'BAIL';
+    if (player.getOutOfJailCards > 0) return 'JAIL_CARD';
+    return null;
+  }
   // 记录最近一次主动提议交易的玩家与轮次标识，防止同一回合内无限重复提议
   private static memory = new WeakMap<MonopolyEngine,{round:number;proactive:Set<string>; counters:Map<string,number>}>();
   private static view(engine:MonopolyEngine):AIView {
@@ -101,16 +109,9 @@ export class MonopolyAI {
 
     switch (phase) {
       case 'TURN_START': {
-        if (currentPlayer.inJail) {
-          if (currentPlayer.getOutOfJailCards > 0) {
-            engine.useGetOutOfJailCard();
-            return true;
-          }
-          if (currentPlayer.jailTurns >= 2 && currentPlayer.cash >= engine.config.bailCost) {
-            engine.payBail();
-            return true;
-          }
-        }
+        const jailAction = this.getJailReleaseAction(engine);
+        if (jailAction === 'BAIL') return engine.payBail();
+        if (jailAction === 'JAIL_CARD') return engine.useGetOutOfJailCard();
         engine.rollDice();
         return true;
       }
@@ -118,7 +119,9 @@ export class MonopolyAI {
       case 'AWAITING_BUY_DECISION': {
         const tile = getTile(currentPlayer.position);
         const price = tile.price || 0;
-        if (price <= purchaseBudget(this.view(engine),currentPlayer,tile.id)) {
+        // Direct purchases use the same strict $100 cash floor for AI and takeover.
+        // Strategic valuation and dynamic reserves remain specific to auctions/trades.
+        if (currentPlayer.cash >= price && currentPlayer.cash - price > 1_000_000) {
           engine.buyProperty();
         } else {
           engine.passProperty();

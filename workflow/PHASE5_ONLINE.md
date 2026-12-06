@@ -1,4 +1,6 @@
-# 阶段五：私人房间联机（v0.7.4）
+# 阶段五：私人房间联机（v0.7.6）
+
+> 阶段五已于2026-11-22由用户确认联机测试通过。本文保留功能与部署说明，后续状态及迭代记录只维护[ITERATION_LOG.md](ITERATION_LOG.md)。
 
 ## 启动
 
@@ -10,6 +12,8 @@ npm run dev
 ```
 
 开发入口为 `http://localhost:3000`，由 Vite 代理 `/socket.io` 到端口 3001。首页选择本地或联机；两个匹配入口暂时禁用。开发服务不自动打开浏览器。
+
+Windows PowerShell使用 `npm.cmd ci` 和 `npm.cmd run dev`。若直接执行npm时报npm.ps1被执行策略拦截，改用npm.cmd即可，不需要修改系统执行策略。默认3000/3001若被系统保留或占用，开发启动器自动回退到4000/4001，再不可用时选择系统空闲端口，并自动调整/api与/socket.io代理；以终端实际输出为准。启动后保持终端开启，按Ctrl+C停止服务。
 
 生产构建及单进程启动：
 
@@ -91,36 +95,76 @@ HTTP / Socket.IO 限制消息大小、连接与操作频率，并校验浏览器
 
 首版使用一个常驻 Node 实例；SQLite 与房间进程同机。不要同时启动多个实例共享数据库，后续横向扩展需另行设计房间归属与共享存储。
 
-提供 Dockerfile、compose.yaml 和 Caddy 配置。仅启动本机容器：
+使用Dockerfile构建镜像。当前交付只包含镜像tar，容器端口、数据挂载和公网入口在部署端配置；不依赖已移除的Compose/Caddy/env模板。SQLite数据使用独立的/app/data挂载目录，备份前停服并备份整个目录。
 
-```sh
-docker compose up --build -d game
+## 极空间ARM64部署（v0.7.6）
+
+镜像目标为linux/arm64，默认USER root。Node单进程提供正式网页、Socket.IO与8首BGM。已有v0.7.6镜像位于tmp/phase5-zspace-package-0.7.6，该目录是历史交付；当前脚本默认改为output。
+
+### 1. 构建及镜像内容
+
+- Dockerfile分离编译和生产依赖，最终仅包含server生产依赖、core/protocol/server编译JS与正式前端/8首BGM。源码、测试、source map和开发样板不进入运行镜像。
+- 脚本prepare-runtime.mjs在构建阶段整理文件，预生成HTML/JS/CSS的Brotli/Gzip副本；首页延迟加载棋盘。
+- 数据库不进入镜像，运行后写入/app/data/monopoly.sqlite。默认root，无需额外user覆盖；目录仍需读写挂载。
+
+### 2. Windows执行打包脚本
+
+安装并启动Docker Desktop，使用Linux容器；Buildx支持linux/arm64。package-arm64.ps1保留UTF-8 BOM，兼容PowerShell 5.1与7。
+
+```powershell
+Set-Location -LiteralPath 'C:\Users\12416\Ai-project\大富翁'
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-arm64.ps1
 ```
 
-默认容器端口只映射到服务器本机 `127.0.0.1:3001`。公网使用一台可访问服务器，将域名解析到该服务器，在服务器项目目录把 `.env.example` 复制成 `.env`，填写真实 `GAME_DOMAIN`，然后运行：
+脚本检查Buildx、构建并加载ARM64镜像、校验平台，最后使用docker image save导出。默认只生成以下文件：
 
-```sh
-docker compose --profile public up --build -d
+```text
+output/monopoly-world-0.7.6-arm64.tar
 ```
 
-Caddy 提供 HTTPS 和 WebSocket 反向代理；对外入口为 `https://你的域名`，服务器网络需允许 80／443 入站。数据库使用 `game-data` 命名卷，更新容器时保留该卷。备份需使用 SQLite 一致性备份或停服后备份完整卷，不能只复制正在写入的单个主数据库文件。
+output相对于项目根目录，而非启动命令所在目录。脚本不读取deploy/compose.zspace.yaml，不生成compose.yaml、.env.example或SHA256SUMS.txt。同名tar已存在时停止，避免覆盖。需要指定新版本或输出目录时：
 
-健康检查：`GET /api/health`。Docker 未在当前 Windows 环境执行，公网域名、证书和四人异地网络实测属于部署验收项。
-
-## 验证命令与验收
-
-```sh
-npm test
-npm run build
-npm run test:browser
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-arm64.ps1 -Version 0.7.7
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-arm64.ps1 -Version 0.7.7 -OutputDirectory 'D:\monopoly-package'
 ```
 
-浏览器测试默认寻找 Windows Edge，也可通过 `BROWSER_PATH` 指定 Chromium 可执行文件。输出在 `tmp/phase5-browser/`，使用四个隔离联机会话及一个本地会话，22项检查覆盖原有房间/权限/重连/全屏和过期退出，并增加设置保留准备、默认曲目/房主选曲及重连同步、8首MP3逐首解码播放、本地全屏切歌。
+手动等效核心命令如下：
 
-服务端测试包含真实 Socket.IO 并发入房与重连、重复请求及重启去重、完整限轮 2v2 托管对局、交易还价身份、竞拍者、被动债务人、金额校验、动画计时暂停和含出狱卡／挂起移动的存档恢复。
+```powershell
+New-Item -ItemType Directory -Path .\output -Force
+docker buildx build --platform linux/arm64 --load --tag monopoly-world:0.7.6-arm64 --file Dockerfile .
+docker image inspect monopoly-world:0.7.6-arm64 --format '{{.Os}}/{{.Architecture}}'
+docker image save --output .\output\monopoly-world-0.7.6-arm64.tar monopoly-world:0.7.6-arm64
+```
 
-`test/retention.test.ts` 使用可控服务端时间验证9分59.999秒可恢复、10分钟边界关闭、最后真人离线才开始计时、重连清除期限、服务重启/旧存档不延长期限、无真人时电脑/预算冻结及最后真人主动确认离开立即关闭。
+### 3. 极空间导入及容器参数
 
-`test/music.test.ts` 验证8首白名单、默认曲、房主权限、设置保留已准备/未准备状态、曲目存档及旧数据默认值、开局后禁止改曲，以及每首MP3的HEAD/Range/尾段/非法范围响应。
+上传tar，在极空间Docker选择本地镜像导入，创建容器并配置以下参数。也可自行维护Compose，但打包脚本不再生成它。
 
-最终异地验收：四名真人使用独立设备与不同网络，完成一局个人对战和一局 2v2，并在交易／拍卖／债务中分别测试断线重连。自动化的本机多会话通过不等同于已经完成该公网人工验收。
+| 项目 | 值 |
+|---|---|
+| 镜像 | monopoly-world:0.7.6-arm64 |
+| 网络 | Bridge |
+| NAS端口 | 32774/TCP（沿用当前穿透目标） |
+| 容器端口 | 3001/TCP |
+| NAS数据目录 | /tmp/zfsv3/sata11/18159895016/data/docker/big |
+| 容器装载路径 | /app/data，读写 |
+| 重启策略 | unless-stopped |
+| 运行用户 | 镜像默认root |
+| 后端环境 | HOST=0.0.0.0、PORT=3001、NODE_ENV=production |
+| 数据库环境 | DB_PATH=/app/data/monopoly.sqlite |
+
+保留镜像默认启动命令。容器内无需TTY。内存上限可先配置512MB、CPU 1核。仅选择游戏专用数据文件夹，已有对局须沿用原数据库目录。
+
+### 4. 访问与外网
+
+局域网访问http://192.168.1.18:32774；健康接口为/api/health。樱花FRP使用独立容器，隧道目标为192.168.1.18:32774。朋友使用节点域名与远程端口，需在启动器中开启游戏隧道。
+
+如使用反向代理改写Host，在游戏容器的ALLOWED_ORIGINS环境变量中直接填写实际公网Origin（协议、域名、必要端口，不含路径和末尾斜杠；多个值以逗号分隔）。外网入口需转发/assets/、/bgm/、/api/、/socket.io/并支持WebSocket或HTTP长轮询。
+
+### 5. 更新与备份
+
+下一版重新执行打包脚本并导入新tar，再用新镜像重建游戏容器。保留原数据挂载、端口和环境变量；重启旧容器不会切换镜像。升级前停止游戏容器，备份整个数据库目录，包括可能存在的-wal/-shm文件。
+
+脚本简化时仅做语法检查，未重新打包或启动容器。阶段五随后于2026-11-22依据用户“当前联机功能已测试无误”的确认完成验收；后续开发状态只记录于ITERATION_LOG.md。

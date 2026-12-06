@@ -2,6 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { MonopolyEngine, MonopolyAI, DEFAULT_GAME_CONFIG, getTile, type EngineSave, type GameConfig, type ActionResult } from '@monopoly/core';
 import { presentationDuration, ROOM_DEFAULTS, type Member, type RoomView, type RoomPhase, type SwapRequest, type Decision, type GameFrame, type Command, type Receipt, type RoomPacket, type AutoPlayNotice } from '@monopoly/protocol';
 import { Store } from './store.js';
+import { roomNickname, validNickname } from './nicknames.js';
 import { DEFAULT_BGM_ID, isBgmId, type BgmId } from '@monopoly/protocol';
 
 interface PrivateMember extends Member { sessionId: string | null }
@@ -18,14 +19,14 @@ const RECONNECT_GRACE_MS = 10 * 60 * 1000;
 const clone = <T>(data: T): T => structuredClone(data);
 function demand(condition: unknown, message: string): asserts condition { if (!condition) throw new Error(message); }
 const integer = (value: unknown, min: number, max: number): number => { demand(Number.isSafeInteger(value) && Number(value) >= min && Number(value) <= max, '数值超出允许范围'); return Number(value); };
-const secureRandom = () => randomInt(0x100000000) / 0x100000000;
 const configKeys = new Set(['startingCash', 'turnTimeoutSeconds', 'victoryCondition', 'targetCashGoal', 'maxTurnLimit', 'mandatoryAuction', 'freeParkingPool', 'doubleSalaryOnGo', 'jailRentCollection', 'allowTrading']);
-const booleans = ['mandatoryAuction', 'freeParkingPool', 'doubleSalaryOnGo', 'jailRentCollection', 'allowTrading'];
+const booleans = ['mandatoryAuction', 'doubleSalaryOnGo', 'jailRentCollection', 'allowTrading'];
 function configUpdate(config: GameConfig, input: Record<string, unknown>): GameConfig {
   demand(Object.keys(input).every(key => configKeys.has(key)), '不支持的设置');
-  const c = { ...config, ...input } as GameConfig;
+  // Accept the retired field in older clients' settings payloads, with the rule disabled for new matches.
+  const c = { ...config, ...input, freeParkingPool: false } as GameConfig;
   integer(c.startingCash, 1_000_000, 1_000_000_000); demand(c.startingCash % 10_000 === 0, '金额必须为整数美元');
-  demand([0, 15, 30, 60].includes(c.turnTimeoutSeconds), '不支持的思考时长');
+  demand(Number.isSafeInteger(c.turnTimeoutSeconds) && c.turnTimeoutSeconds >= 0 && c.turnTimeoutSeconds <= 3600, '思考时长需为0～3600的整数秒');
   demand(['LAST_MAN_STANDING', 'TARGET_CASH', 'MAX_TURNS'].includes(c.victoryCondition), '无效的胜利模式');
   if (c.victoryCondition === 'TARGET_CASH') integer(c.targetCashGoal, 1_000_000, 1_000_000_000);
   if (c.victoryCondition === 'MAX_TURNS') integer(c.maxTurnLimit, 1, 500);
@@ -41,7 +42,8 @@ export class Room {
   constructor(save: RoomSave) {
     this.state = save;
     this.state.bgmId = isBgmId(save.bgmId) ? save.bgmId : DEFAULT_BGM_ID;
-    if (save.engine) this.attach(MonopolyEngine.restoreState(save.engine, secureRandom));
+    if (save.phase === 'WAITING') this.state.config.freeParkingPool = false;
+    if (save.engine) this.attach(MonopolyEngine.restoreState(save.engine));
   }
   attach(engine: MonopolyEngine) {
     this.engine = engine;
@@ -158,7 +160,7 @@ export class RoomService {
         let code: string; do { code = String(randomInt(100000, 1000000)); } while ([...this.rooms.values()].some(r => r.state.phase !== 'CLOSED' && r.state.code === code));
         const id = randomUUID(), memberId = randomUUID(), now = this.now();
         room = new Room({ id, code, capacity, team, version: 0, configRevision: 1, phase: 'WAITING', hostId: memberId,
-          members: [{ id: memberId, number: 1, nickname: 'P1', kind: 'HUMAN', connected: true, readyRevision: null, playerId: null, disconnectedAt: null, sessionId }],
+          members: [{ id: memberId, number: 1, nickname: roomNickname(p.nickname), kind: 'HUMAN', connected: true, readyRevision: null, playerId: null, disconnectedAt: null, sessionId }],
           seats: Array.from({ length: capacity }, (_, i) => i === 0 ? memberId : null), config: { ...DEFAULT_GAME_CONFIG, ...ROOM_DEFAULTS, playerCount: capacity, gameMode: team ? 'TEAM_2V2' : 'FREE_FOR_ALL' },
           swap: null, banned: [], gameId: null, engine: null, managed: [], decisionSerial: 0, contextKey: '', budgets: {}, clockAt: now, notBefore: 0, lastActive: now, emptySince: null });
         this.rooms.set(id, room);
@@ -169,7 +171,7 @@ export class RoomService {
         demand(!room.state.banned.includes(sessionId), '你已被移出该房间');
         const slots = room.state.seats.flatMap((m, i) => m === null ? [i] : []); demand(slots.length, '房间已满');
         const number = [1, 2, 3, 4].find(n => !room!.state.members.some(m => m.number === n))!, id = randomUUID();
-        room.state.members.push({ id, number, nickname: `P${number}`, kind: 'HUMAN', connected: true, readyRevision: null, playerId: null, disconnectedAt: null, sessionId });
+        room.state.members.push({ id, number, nickname: roomNickname(command.payload?.nickname, room.state.members), kind: 'HUMAN', connected: true, readyRevision: null, playerId: null, disconnectedAt: null, sessionId });
         room.state.seats[slots[randomInt(slots.length)]] = id;
         room.state.emptySince = null;
       } else {
@@ -205,7 +207,15 @@ export class RoomService {
     }
     if (cmd.type === 'RETURN_LOBBY') {
       mustHost(); demand(s.phase === 'FINISHED', '对局尚未结束'); s.phase = 'WAITING'; s.gameId = null; room.engine = null; s.managed = []; s.swap = null;
+      s.config.freeParkingPool = false;
       s.members.forEach(m => { m.playerId = null; m.readyRevision = m.kind === 'AI' ? s.configRevision : null; }); return;
+    }
+    if (cmd.type === 'SET_BGM') {
+      mustHost();
+      demand(waiting || s.phase === 'PLAYING', '当前不能更换房间BGM');
+      demand(isBgmId(p.bgmId), '请选择列表中的BGM');
+      s.bgmId = p.bgmId;
+      return;
     }
     if (waiting) {
       switch (cmd.type) {
@@ -223,12 +233,13 @@ export class RoomService {
         }
         case 'READY': demand(!host, '房主通过开始游戏确认准备'); demand(cmd.configRevision === s.configRevision, '设置已变更，请查看最新设置后重新准备'); demand(typeof p.ready === 'boolean', '缺少准备状态'); demand(!s.swap, '请先处理换位请求'); member.readyRevision = p.ready ? s.configRevision : null; return;
         case 'NICKNAME': {
-          const name = String(p.nickname ?? '').trim(); demand([...name].length >= 1 && [...name].length <= 12 && !/[\p{C}]/u.test(name), '昵称需要1至12个可见字符'); member.nickname = name; return;
+          const name = validNickname(p.nickname);
+          demand(name, '昵称需要1至12个可见字符'); member.nickname = name; return;
         }
         case 'ADD_AI': {
           mustHost(); const seat = integer(p.seat, 0, s.capacity - 1); demand(s.seats[seat] === null, '该席位已被占用');
           const number = [1, 2, 3, 4].find(n => !s.members.some(m => m.number === n))!, id = randomUUID();
-          s.members.push({ id, number, nickname: `P${number}`, kind: 'AI', connected: true, readyRevision: s.configRevision, playerId: null, disconnectedAt: null, sessionId: null }); s.seats[seat] = id; return;
+          s.members.push({ id, number, nickname: roomNickname(undefined, s.members), kind: 'AI', connected: true, readyRevision: s.configRevision, playerId: null, disconnectedAt: null, sessionId: null }); s.seats[seat] = id; return;
         }
         case 'REMOVE': {
           mustHost(); const target = s.members.find(m => m.id === p.memberId); demand(target && target.id !== s.hostId, '不能移除房主');
@@ -253,7 +264,7 @@ export class RoomService {
           const colors = ['#ef4444', '#3b82f6', '#43a047', '#fb8c00'];
           const players = s.seats.map((id, seat) => { const m = s.members.find(v => v.id === id)!; m.playerId = `p${m.number}`; return { id: m.playerId, name: m.nickname, isAI: m.kind === 'AI', color: colors[m.number - 1], teamId: s.team ? (seat % 2 === 0 ? 'A' as const : 'B' as const) : undefined }; });
           s.gameId = randomUUID(); s.phase = 'PLAYING'; s.emptySince = null; s.managed = players.filter(p => p.isAI).map(p => p.id);
-          room.attach(new MonopolyEngine(players, s.config, secureRandom)); room.engine!.start(); this.afterGameAction(room); return;
+          room.attach(new MonopolyEngine(players, s.config)); room.engine!.start(); this.afterGameAction(room); return;
         }
         default: throw new Error('不支持的房间操作');
       }
@@ -292,6 +303,7 @@ export class RoomService {
       case 'SELL': demand(['TURN', 'DEBT'].includes(context.kind), '当前不能拆房'); result = e.sellHouse(tile()); break;
       case 'RESOLVE_DEBT': demand(context.kind === 'DEBT', '当前没有债务'); result = e.resolveDebt(); break;
       case 'BANKRUPT': demand(context.kind === 'DEBT', '当前没有债务'); result = e.bankrupt(); break;
+      case 'SURRENDER': demand(['TURN', 'DEBT'].includes(context.kind), '请先完成当前交易或拍卖'); result = e.surrender(actor); break;
       case 'BID': demand(context.kind === 'AUCTION', '当前没有拍卖'); result = e.bidAuction(integer(p.amount, 1, 1_000_000_000_000)); break;
       case 'PASS_AUCTION': demand(context.kind === 'AUCTION', '当前没有拍卖'); result = e.passAuction(); break;
       case 'PROPOSE_TRADE': demand(context.kind === 'TURN' && typeof p.receiverId === 'string', '当前不能发起交易'); result = e.proposeTrade({ ...tradeData(), receiverId: p.receiverId }); break;
@@ -302,6 +314,13 @@ export class RoomService {
       default: throw new Error('不支持的游戏操作');
     }
     demand(result !== false && (typeof result !== 'object' || result.success), result && typeof result === 'object' ? result.message : '操作失败');
+    if (cmd.type === 'MORTGAGE' || cmd.type === 'SELL') {
+      let debt = e.getDebtState();
+      while (debt && e.getPlayer(debt.debtorId)!.cash >= debt.amount) {
+        if (!e.resolveDebt().success) break;
+        debt = e.getDebtState();
+      }
+    }
     this.afterGameAction(room);
   }
   private remove(room: Room, id: string) {

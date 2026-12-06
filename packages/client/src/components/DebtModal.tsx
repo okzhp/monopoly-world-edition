@@ -1,6 +1,7 @@
 import React from 'react';
 import { DebtState, PlayerState, TileRuntimeState, MonopolyEngine, getTile,calculateMortgageValue } from '@monopoly/core';
-import { formatFullCurrency, COLOR_GROUP_PALETTE } from '../utils/boardLayout.js';
+import { formatFullCurrency } from '../utils/boardLayout.js';
+import { useColorGroupPalette } from '../theme/ColorTheme.js';
 
 interface DebtModalProps {
   debt: DebtState;
@@ -27,6 +28,7 @@ export const DebtModal: React.FC<DebtModalProps> = ({
   onMortgage,
   disabled,
 }) => {
+  const COLOR_GROUP_PALETTE = useColorGroupPalette();
   const shortfall = Math.max(0, debt.amount - debtor.cash);
   const canResolve = debtor.cash >= debt.amount;
   const liquidationValue = engine.calculateLiquidationValue(debtor);

@@ -23,6 +23,16 @@ const no = (r: Receipt, text?: RegExp) => { assert.equal(r.ok, false); if (text)
 ok(rpc(sessions[0], 'CREATE', { capacity: 4, team: true }));
 let room = service.roomFor(sessions[0])!;
 assert.equal(room.engine, null); assert.equal(room.state.config.startingCash, 8_000_000);
+assert.equal(room.state.config.turnTimeoutSeconds,18,'New online rooms default to 18 seconds');
+ok(rpc(sessions[0], 'CONFIG', { config: { freeParkingPool: true } }));
+assert.equal(room.state.config.freeParkingPool, false, 'Legacy clients cannot enable the retired pool for new matches');
+for (const seconds of [0,1,23,3600]) {
+  ok(rpc(sessions[0],'CONFIG',{config:{turnTimeoutSeconds:seconds}}));
+  assert.equal(service.roomFor(sessions[0])!.state.config.turnTimeoutSeconds,seconds);
+}
+for (const seconds of [-1,1.5,3601,'20',null]) no(rpc(sessions[0],'CONFIG',{config:{turnTimeoutSeconds:seconds}}),/思考时长/);
+ok(rpc(sessions[0],'CONFIG',{config:{turnTimeoutSeconds:20}}));
+room=service.roomFor(sessions[0])!;
 for (const s of sessions.slice(1, 4)) ok(rpc(s, 'JOIN', { code: room.state.code }));
 assert.equal(new Set(room.state.seats).size, 4);
 no(rpc(sessions[4], 'JOIN', { code: room.state.code }), /已满/);
@@ -90,7 +100,7 @@ assert.equal(service.roomFor(sessions[6])!.state.hostId, service.roomFor(session
 // Timeout uses shared AI without changing a human's original type, including unlimited offline games.
 room = service.roomFor(sessions[0])!;
 const actor = room.context()!.playerId, actorMember = room.state.members.find(m => m.playerId === actor)!;
-time += 15_001; service.tick();
+time += room.state.config.turnTimeoutSeconds*1000+1; service.tick();
 assert(room.state.managed.includes(actor)); assert.equal(room.engine!.getPlayer(actor)!.isAI, false);
 ok(rpc(actorMember.sessionId!, 'MANAGED', { enabled: false }));
 assert(!room.state.managed.includes(actor));
@@ -103,14 +113,37 @@ ok(rpc(sessions[0], 'RETURN_LOBBY')); assert.equal(room.engine, null); assert.eq
 // Private engine saves retain a held jail card and resume pending debt/movement.
 {
   const e = new MonopolyEngine([{ id: 'p1', name: 'P1' }, { id: 'p2', name: 'P2' }]); e.start();
-  let card;
-  for (let i = 0; i < 16; i++) { const c = e.cardDeck.drawCard('CHANCE'); if (c.action === 'GET_OUT_OF_JAIL_FREE') { card = c; break; } e.cardDeck.returnCard(c); }
+  const card = { id: 'chance_jail_free', deck: 'CHANCE', title: '出狱许可证',
+    description: '免费出狱', action: 'GET_OUT_OF_JAIL_FREE' };
   (e as any).executeCardAction(e.getCurrentPlayer(), card, 7);
   e.getCurrentPlayer().properties.push(1); e.getTileRuntime(1).ownerId = 'p1'; e.getCurrentPlayer().cash = 0;
   (e as any).chargePlayerMoney(e.getCurrentPlayer(), 100_000, 'BANK', 'BAIL');
   (e as any).pendingMoveAfterDebtClear = { playerId: 'p1', steps: 3, diceSum: 3 };
-  const next = MonopolyEngine.restoreState(e.exportState());
-  assert.deepEqual(next.getSnapshot(), e.getSnapshot()); assert.deepEqual(next.cardDeck.exportState(), e.cardDeck.exportState());
+  const legacy = e.exportState();
+  delete legacy.cards.version;
+  delete legacy.snapshot.startedAt;
+  const next = MonopolyEngine.restoreState(legacy);
+  assert.deepEqual(next.getSnapshot(), e.getSnapshot());
+  assert.equal(next.cardDeck.exportState().version, 3);
+  assert.equal(next.cardDeck.getDeckStatus().chanceRemaining, 23);
+  assert.equal(next.cardDeck.getDeckStatus().chestRemaining, 27);
+  const roundTrip = MonopolyEngine.restoreState(next.exportState());
+  assert.deepEqual(roundTrip.getSnapshot(), next.getSnapshot());
+  assert.deepEqual(roundTrip.cardDeck.exportState(), next.cardDeck.exportState());
+  const previous = next.exportState();
+  const added = ['CHANCE_pay_players_4', 'CHANCE_collect_players_4'];
+  previous.cards.version = 2;
+  previous.cards.chance = previous.cards.chance.filter(id => !added.includes(id));
+  previous.cards.remaining.CHANCE = 5;
+  const migrated = MonopolyEngine.restoreState(previous).cardDeck;
+  assert.deepEqual(migrated.exportState().chance, [...previous.cards.chance, ...added]);
+  assert.equal(migrated.getDeckStatus().chanceRemaining, 5);
+  for (const id of previous.cards.chance.slice(0, 5)) {
+    const card = migrated.drawCard('CHANCE');
+    assert.equal(card.id, id);
+    migrated.returnCard(card);
+  }
+  assert.equal(migrated.getDeckStatus().chanceRemaining, 0);
   assert.equal(next.getCurrentPlayer().heldJailCards!.length, 1);
   assert.equal(next.mortgageProperty(1).success, true); assert.equal(next.resolveDebt().success, true);
   assert.equal(next.getPlayer('p1')!.position, 3);
@@ -125,13 +158,14 @@ ok(rpc(sessions[0], 'RETURN_LOBBY')); assert.equal(room.engine, null); assert.eq
   };
   ok(command('CREATE', { capacity: 2 })); ok(command('ADD_AI', { seat: 1 })); ok(command('START'));
   let r = lobby.roomFor(owner)!; const key = r.context()!.key;
-  now += 57; lobby.connect(owner); assert.equal(r.state.budgets[key], 14943);
-  now += 43; lobby.disconnect(owner); assert.equal(r.state.budgets[key], 14900);
-  now += 60_000; lobby.tick(); lobby.connect(owner); assert.equal(r.state.budgets[key], 14900);
+  const initialBudget=r.state.config.turnTimeoutSeconds*1000;
+  now += 57; lobby.connect(owner); assert.equal(r.state.budgets[key], initialBudget-57);
+  now += 43; lobby.disconnect(owner); assert.equal(r.state.budgets[key], initialBudget-100);
+  now += 60_000; lobby.tick(); lobby.connect(owner); assert.equal(r.state.budgets[key], initialBudget-100);
   const notices: unknown[] = []; lobby.onPublish = (_, __, auto) => notices.push(...auto);
   const before = r.engine!.getSnapshot(), persist = db.saveRoom.bind(db);
   db.saveRoom = () => { throw new Error('模拟磁盘写入失败'); };
-  now += 14901; assert.throws(() => lobby.tick(), /磁盘/);
+  now += initialBudget-99; assert.throws(() => lobby.tick(), /磁盘/);
   r = lobby.roomFor(owner)!; assert.deepEqual(r.engine!.getSnapshot(), before); assert.equal(notices.length, 0);
   assert(!r.state.managed.includes(r.member(owner)!.playerId!));
   db.saveRoom = persist; lobby.tick();

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { AuctionState, PlayerState, getTile } from '@monopoly/core';
-import { COLOR_GROUP_PALETTE, formatFullCurrency, toDisplayMoney, fromDisplayMoney } from '../utils/boardLayout.js';
+import { formatFullCurrency, toDisplayMoney, fromDisplayMoney } from '../utils/boardLayout.js';
+import { useColorGroupPalette } from '../theme/ColorTheme.js';
 
 interface AuctionModalProps {
   auction: AuctionState;
@@ -18,6 +19,7 @@ export const AuctionModal: React.FC<AuctionModalProps> = ({
   disabled,
 }) => {
   const tile = getTile(auction.tileId);
+  const COLOR_GROUP_PALETTE = useColorGroupPalette();
   const palette = tile.colorGroup ? COLOR_GROUP_PALETTE[tile.colorGroup] : null;
   const currentBidder = players.find((p) => p.id === auction.currentBidderId);
   const highestBidder = auction.highestBidderId ? players.find((p) => p.id === auction.highestBidderId) : null;

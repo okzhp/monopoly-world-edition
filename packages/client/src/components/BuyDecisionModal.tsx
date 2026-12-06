@@ -1,6 +1,7 @@
 import React from 'react';
 import { PlayerState, getTile, calculateMortgageValue } from '@monopoly/core';
-import { COLOR_GROUP_PALETTE, formatCurrency } from '../utils/boardLayout.js';
+import { formatCurrency } from '../utils/boardLayout.js';
+import { DeedDialog } from './DeedDialog.js';
 
 interface BuyDecisionModalProps {
   tileId: number;
@@ -52,38 +53,16 @@ export const BuyDecisionModal: React.FC<BuyDecisionModalProps> = ({
   isAuctionEnabled = false,
 }) => {
   const tile = getTile(tileId);
-  const palette = tile.colorGroup ? COLOR_GROUP_PALETTE[tile.colorGroup] : null;
   const price = tile.price || 0;
   const canAfford = player.cash >= price;
   const mortgagePrice = calculateMortgageValue(tile);
 
-  const themeBorder = palette?.bg || (tile.type === 'UTILITY' ? '#0d9488' : '#2563eb');
-  const themeHeader = palette?.bg || (tile.type === 'UTILITY' ? '#0f766e' : '#1d4ed8');
-
   return (
-    <div role="dialog" aria-modal="true" aria-label={`购买${tile.name}`} className="fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
-      {/* 卡片主体：外框与底色与 PropertyModal 完全一致 (浅蓝紫底色 #eef2ff，色组主题外框) */}
-      <div
-        className="rounded-3xl overflow-hidden shadow-2xl flex flex-col w-full max-w-[360px] border-4 transition-transform relative"
-        style={{
-          borderColor: themeBorder,
-          backgroundColor: '#eef2ff',
-        }}
-      >
-        {/* 顶部色块条与大标题 (与 PropertyModal 保持 100% 一致) */}
-        <div
-          className="py-3 px-4 text-center relative shadow-sm flex items-center justify-center"
-          style={{ backgroundColor: themeHeader }}
-        >
-          <h2 className="text-2xl md:text-3xl font-black text-white tracking-wider drop-shadow-sm px-4 select-none">
-            {tile.name}
-          </h2>
-        </div>
-
+    <DeedDialog label={'购买' + tile.name} title={tile.name} tile={tile} cardClass="buy-decision-card">
         {/* 内部主体内容 */}
-        <div className="p-4 flex flex-col gap-2.5 text-slate-800">
+        <div className="deed-body buy-decision-body p-4 flex flex-col gap-2.5 text-slate-800">
           {/* 土地价格与当前现金横条 */}
-          <div className="flex items-center justify-between px-3 py-2 rounded-2xl bg-white/90 border border-slate-300/80 shadow-xs">
+          <div className="buy-summary flex items-center justify-between px-3 py-2 rounded-2xl bg-white/90 border border-slate-300/80 shadow-xs">
             <div>
               <span className="text-[11px] font-bold text-slate-500 block">售价</span>
               <span className="text-xl font-black text-blue-700">
@@ -99,6 +78,7 @@ export const BuyDecisionModal: React.FC<BuyDecisionModalProps> = ({
           </div>
 
           {/* 顶部说明与“租金”表头 (对齐图二) */}
+          <div className="buy-rent-block contents">
           <div className="flex items-end justify-between px-1 pb-1 border-b border-slate-300">
             <span className="text-[12px] text-slate-500 font-semibold leading-tight max-w-[190px]">
               {tile.type === 'PROPERTY'
@@ -114,7 +94,7 @@ export const BuyDecisionModal: React.FC<BuyDecisionModalProps> = ({
 
           {/* 普通地产租金阶梯 (空地、1~4 栋绿房子、5 栋红大厦) */}
           {tile.type === 'PROPERTY' && tile.rentTiers && (
-            <div className="flex flex-col gap-1 py-0.5">
+            <div className="deed-rent-table flex flex-col gap-1 py-0.5">
               {/* 0 栋 (空地) */}
               <div className="flex items-center justify-between px-2 py-0.5 rounded-xl text-slate-700 font-bold">
                 <span className="text-sm text-slate-500 font-semibold">空地</span>
@@ -171,7 +151,7 @@ export const BuyDecisionModal: React.FC<BuyDecisionModalProps> = ({
 
           {/* 火车站租金 */}
           {tile.type === 'AIRPORT' && (
-            <div className="flex flex-col gap-1 py-1 text-sm font-bold text-slate-700">
+            <div className="deed-rent-table flex flex-col gap-1 py-1 text-sm font-bold text-slate-700">
               <div className="flex justify-between py-0.5"><span>拥有 1 座火车站</span><span>$25</span></div>
               <div className="flex justify-between py-0.5"><span>拥有 2 座火车站</span><span>$50</span></div>
               <div className="flex justify-between py-0.5"><span>拥有 3 座火车站</span><span>$100</span></div>
@@ -181,7 +161,7 @@ export const BuyDecisionModal: React.FC<BuyDecisionModalProps> = ({
 
           {/* 公用事业租金 */}
           {tile.type === 'UTILITY' && (
-            <div className="flex flex-col gap-1.5 py-1 text-xs md:text-sm font-bold text-slate-700">
+            <div className="deed-rent-table flex flex-col gap-1.5 py-1 text-xs md:text-sm font-bold text-slate-700">
               <div className="p-2 bg-white/70 rounded-xl border border-slate-200 flex justify-between items-center">
                 <span>拥有 1 处公共事业</span>
                 <span className="text-teal-700 font-black">点数和 × 4</span>
@@ -194,22 +174,23 @@ export const BuyDecisionModal: React.FC<BuyDecisionModalProps> = ({
           )}
 
           {/* 最下方抵押金额 (与 PropertyModal 保持一致) */}
-          <div className="pt-2 border-t border-slate-300 text-center">
+          </div>
+          <div className="buy-mortgage pt-2 border-t border-slate-300 text-center">
             <span className="text-sm font-extrabold text-slate-600 tracking-wide">
               抵押价格 {formatCurrency(mortgagePrice)}
             </span>
           </div>
 
           {!canAfford && (
-            <div className="text-xs font-bold text-rose-600 bg-rose-50 p-2 rounded-xl border border-rose-200 text-center">
+            <div className="buy-warning text-xs font-bold text-rose-600 bg-rose-50 p-2 rounded-xl border border-rose-200 text-center">
               {isAuctionEnabled
-                ? '⚠️ 当前现金不足！您可以先抵押名下其他地产，或放弃购买触发公开拍卖。'
-                : '⚠️ 当前现金不足！您可以先抵押名下其他地产，或放弃购买。'}
+                ? '现金不足，放弃后进入拍卖。'
+                : '现金不足。'}
             </div>
           )}
 
           {/* 决策操作按钮 */}
-          <div className="grid grid-cols-2 gap-2.5 pt-1">
+          <div className="buy-actions grid grid-cols-2 gap-2.5 pt-1">
             <button
               type="button"
               onClick={onPass}
@@ -224,11 +205,10 @@ export const BuyDecisionModal: React.FC<BuyDecisionModalProps> = ({
               disabled={disabled || !canAfford}
               className="py-2.5 px-3 rounded-2xl font-black text-sm bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white shadow-lg shadow-emerald-600/30 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
             >
-              立即购买 {formatCurrency(price)}
+              购买
             </button>
           </div>
         </div>
-      </div>
-    </div>
+    </DeedDialog>
   );
 };

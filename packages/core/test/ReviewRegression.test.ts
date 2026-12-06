@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { MonopolyEngine, BOARD_TILES, getTile, CardDeckManager, CHANCE_CARDS, COMMUNITY_CHEST_CARDS } from '../dist/index.js';
+import { mock } from 'node:test';
+import { MonopolyEngine, BOARD_TILES, getTile, CardDeckManager, CHANCE_CARDS, COMMUNITY_CHEST_CARDS, DiceRoller } from '../dist/index.js';
 
 const create = () => {
   const engine = new MonopolyEngine([{ id: 'p1', name: '一' }, { id: 'p2', name: '二' }]);
@@ -30,7 +31,7 @@ assert.equal(getTile(28).name, '自来水公司');
 }
 
 // Automatic landing rewards remain free and need no complete color group,
-// but must respect both bank inventory limits.
+// with no global inventory limits and a per-tile maximum of five levels.
 for (const hotel of [false, true]) {
   const engine = create();
   const player = engine.getCurrentPlayer();
@@ -42,14 +43,13 @@ for (const hotel of [false, true]) {
   const land = () => (engine as any).resolveTileLanding(player, 1, 7);
   const cash = player.cash;
   land();
-  assert.equal(engine.getTileRuntime(1).houses, hotel ? 4 : 0);
-  engine.getTileRuntime(others[0].id).houses = 0;
-  land();
   assert.equal(engine.getTileRuntime(1).houses, hotel ? 5 : 1);
+  land();
+  assert.equal(engine.getTileRuntime(1).houses, hotel ? 5 : 2);
   assert.equal(player.cash, cash);
 }
 
-// Downgrading a hotel needs four house pieces from the same finite bank supply.
+// Hotels can always be downgraded regardless of the global house count.
 for (const usedHouses of [28, 29, 32]) {
   const engine = create();
   const player = engine.getCurrentPlayer();
@@ -63,12 +63,11 @@ for (const usedHouses of [28, 29, 32]) {
     remaining -= houses;
   }
   const cash = player.cash;
-  const allowed = usedHouses === 28;
-  assert.equal(engine.canSellHouse(player.id, 1).success, allowed);
-  assert.equal(engine.sellHouse(1).success, allowed);
-  assert.equal(engine.getTileRuntime(1).houses, allowed ? 4 : 5);
-  assert.equal(engine.getTotalBuiltHouses(), allowed ? 32 : usedHouses);
-  assert.equal(player.cash, cash + (allowed ? getTile(1).houseCost! / 2 : 0));
+  assert.equal(engine.canSellHouse(player.id, 1).success, true);
+  assert.equal(engine.sellHouse(1).success, true);
+  assert.equal(engine.getTileRuntime(1).houses, 4);
+  assert.equal(engine.getTotalBuiltHouses(), usedHouses + 4);
+  assert.equal(player.cash, cash + getTile(1).houseCost! / 2);
 }
 
 // Malformed bids must not poison the authoritative auction state.
@@ -93,43 +92,49 @@ for (const usedHouses of [28, 29, 32]) {
 
 console.log('✅ Review regressions: build/sell economics, free landing rewards, house/hotel inventory, malformed bids');
 
+{
+  const values = [0xffffffff, 0, 5, 7, 7];
+  const entropy = mock.method(globalThis.crypto, 'getRandomValues', (buffer: Uint32Array) => {
+    assert.ok(values.length > 0);
+    buffer[0] = values.shift()!;
+    return buffer;
+  });
+  try {
+    const roller = new DiceRoller();
+    const first = roller.roll();
+    assert.deepEqual([first.die1, first.die2], [1, 6]);
+    assert.equal(entropy.mock.callCount(), 3, 'Reject biased tail values and sample each die separately');
+    const next = roller.roll();
+    assert.deepEqual([next.die1, next.die2], [2, 2], 'Independent samples may give doubles');
+    assert.equal(entropy.mock.callCount(), 5);
+  } finally {
+    entropy.mock.restore();
+  }
+}
+
 for (const deck of ['CHANCE', 'COMMUNITY_CHEST'] as const) {
   let randomCalls = 0;
   const manager = new CardDeckManager(() => { randomCalls++; return .41; });
   const cards = deck === 'CHANCE' ? CHANCE_CARDS : COMMUNITY_CHEST_CARDS;
-  const initialCalls = randomCalls;
-  const seen = new Set<string>();
-  for (let i = 0; i < cards.length; i++) {
-    const card = manager.drawCard(deck);
-    assert.ok(!seen.has(card.id), 'Every card is drawn once before reshuffling');
-    seen.add(card.id);
-    manager.returnCard(card);
-    const pile = (manager as any)[deck === 'CHANCE' ? 'chanceDrawPile' : 'chestDrawPile'];
-    assert.equal(pile.at(-1), card, 'A resolved card goes to the physical bottom');
-    assert.equal(randomCalls, initialCalls, 'No shuffle during a pass');
+  for (let pass = 0; pass < 2; pass++) {
+    const initialCalls = randomCalls;
+    const drawCalls = initialCalls + (pass === 0 ? 0 : cards.length - 1);
+    const seen = new Set<string>();
+    for (let i = 0; i < cards.length; i++) {
+      const card = manager.drawCard(deck);
+      assert.ok(!seen.has(card.id), 'Every card is drawn once before reshuffling');
+      seen.add(card.id);
+      manager.returnCard(card);
+      manager.returnCard(card);
+      const saved = manager.exportState();
+      const pile = deck === 'CHANCE' ? saved.chance : saved.chest;
+      assert.equal(pile.at(-1), card.id);
+      assert.equal(pile.length, cards.length, 'Repeated returns never duplicate a card');
+      assert.equal(randomCalls, drawCalls, 'Shuffle only before the next full pass begins');
+    }
+    assert.deepEqual(seen, new Set(cards.map(card => card.id)));
   }
-  manager.drawCard(deck);
-  assert.ok(randomCalls > initialCalls, 'The next pass shuffles the entire available deck');
 }
-{
-  const manager = new CardDeckManager(() => .41);
-  let held: any;
-  for (let i = 0; i < CHANCE_CARDS.length; i++) {
-    const card = manager.drawCard('CHANCE');
-    if (card.action === 'GET_OUT_OF_JAIL_FREE') held = card;
-    else manager.returnCard(card);
-  }
-  for (let i = 0; i < CHANCE_CARDS.length - 1; i++) {
-    const card = manager.drawCard('CHANCE');
-    assert.notEqual(card.id, held.id, 'Held jail card cannot be recreated by a shuffle');
-    manager.returnCard(card);
-  }
-  manager.returnCard(held);
-  const ids = new Set<string>();
-  for (let i = 0; i < CHANCE_CARDS.length; i++) { const card = manager.drawCard('CHANCE'); ids.add(card.id); manager.returnCard(card); }
-  assert.equal(ids.size, CHANCE_CARDS.length);
-}
-
 // Free landing construction can split a color group across owners. Another
 // owner's buildings must not trap my liquidation or mortgage operations.
 {

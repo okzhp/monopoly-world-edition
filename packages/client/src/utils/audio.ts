@@ -15,15 +15,30 @@ class SoundController {
     if(!this.enabled)return;try{this.initCtx();if(!this.ctx)return;const ctx=this.ctx,buffer=ctx.createBuffer(1,Math.floor(ctx.sampleRate*duration),ctx.sampleRate),data=buffer.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=(Math.random()*2-1)*(1-i/data.length);const source=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),gain=ctx.createGain();source.buffer=buffer;filter.type='lowpass';filter.frequency.value=frequency;gain.gain.value=this.volume*level;source.connect(filter);filter.connect(gain);gain.connect(ctx.destination);source.start();}catch{}
   }
   private initCtx() {
+    if (this.ctx?.state === 'closed') this.ctx = null;
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
         this.ctx = new AudioCtx();
       }
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
+    if (this.ctx && this.ctx.state !== 'running') {
       this.ctx.resume().catch(() => {});
     }
+  }
+
+  /** Called synchronously inside a tap/key gesture, before delayed game animations. */
+  public unlock() {
+    if (!this.enabled || this.ctx?.state === 'running') return;
+    try {
+      this.initCtx();
+      if (!this.ctx) return;
+      // A silent source also unlocks WebKit's audio output for later hop sounds.
+      const source = this.ctx.createBufferSource();
+      source.buffer = this.ctx.createBuffer(1, 1, this.ctx.sampleRate);
+      source.connect(this.ctx.destination); source.start();
+      source.onended = () => source.disconnect();
+    } catch { /* A later gesture retries if the browser has interrupted audio. */ }
   }
 
   /**

@@ -1,11 +1,11 @@
 {
   "project_name": "大富翁中文版（世界之旅）",
-  "version": "0.7.4",
-  "last_updated": "2026-11-22T11:21:36+08:00",
+  "version": "0.7.6",
+  "last_updated": "2026-11-22T17:40:08+08:00",
   "current_phase_index": 5,
   "current_phase_name": "阶段五：WebSocket 权威服务器与多人在线联机",
-  "status": "PHASE5_IMPLEMENTED_PENDING_REMOTE_ACCEPTANCE",
-  "active_task": "v0.7.4 BGM与准备状态改进完成：8首MP3、默认漫步星空下、本地/全屏即时切歌、房主设置同步曲目、独立播放暂停；修改设置保留原准备状态；全量回归/构建/22项浏览器通过，阶段五待公网验收",
+  "status": "PHASE5_COMPLETED",
+  "active_task": "阶段五已完成，用户确认联机功能测试无误；阶段状态归档，后续唯一迭代记录入口为workflow/ITERATION_LOG.md",
   "completed_tasks": [
     "AGENTS.md 系统规范提示词文档建立",
     "workflow 工作流状态追踪体系建立",
@@ -93,9 +93,15 @@
     "2026-11-22专项排查：实际一名真人+一名电脑开局，关闭页签16秒后原浏览器恢复原成员；约63ms识别离线，关闭期间完整引擎和预算不变，新访客加入已开局房间被拒绝，runtimeErrors为空；确认15秒仅思考限时，当前房间保留供重连，短重连期自动关闭为待确认建议，未改变玩法代码",
     "v0.7.3：无人已开局/已结算房间从最后真人离线起保留10分钟、期间引擎与预算冻结、原身份重连清除无人期限；满时关闭并禁止边界重连，存档/重启/旧数据迁移保留期限；所有真人主动确认离开立即关闭，等待区30秒不变；过期会话清除旧UI返回大厅，独立服务器保留期测试与19项浏览器验证通过",
     "v0.7.4：C:/CloudMusic指定8首MP3原样复制并逐首SHA-256校验，默认漫步星空下；本地顶部及全屏悬停可即时换曲并记住选择；联机房主等待区选曲、全员同步/重连存档保留、个人独立播放暂停；支持浏览器自动播放解锁和音频Range流式服务；修改任何游戏设置保留已准备/未准备状态；全量npm test/build及22项实际浏览器检查通过",
-    "v0.7.4运行验证：重启本机开发与权威服务，3000/3001均可访问BGM、3001音频Range返回206；开发启动器固定client工作目录，验证Tailwind和BGM样式存在"
+    "v0.7.4运行验证：重启本机开发与权威服务，3000/3001均可访问BGM、3001音频Range返回206；开发启动器固定client工作目录，验证Tailwind和BGM样式存在",
+    "v0.7.5：多阶段Docker缓存和server生产依赖隔离、最小运行目录白名单（无源码/测试/类型产物/source map/预览，保留8曲）；首页棋盘延迟加载、Brotli/Gzip预压缩与哈希缓存；提供ARM64镜像导出脚本/校验文件/NAS Compose及完整步骤；独立临时目录最小服务健康/压缩/音频/开房/投骰/购地通过，npm test/build及22项浏览器通过；依赖28.4MB→5.1MB，首页入口约916KB→211KB、br64KB，Docker ARM64尚未实际构建",
+    "v0.7.5打包实机执行：复现并修复Windows PowerShell 5.1对无BOM中文脚本的语法错误，改为UTF-8 BOM并通过5.1/7解析；实际buildx构建linux/arm64并导出285868032字节tar及SHA256，NAS Compose启动monopoly-world容器，持久卷及33001端口就绪，容器Node架构linux/arm64、健康API正常；界面按用户要求交由用户验收",
+    "v0.7.6：Dockerfile显式USER root，移除数据目录对node所有权的预设；ARM64打包脚本默认版本及NAS Compose同步更新。镜像已导出至tmp/phase5-zspace-package-0.7.6，tar285868032字节，SHA256=5bcbe88f51b92ce48b168e9558ed786cdffdcc1d3c23dfa5896179d63b2ef143；当时已执行的权限对照/健康/开房开局/重建恢复检查返回PASS并清理，用户要求后未追加测试",
+    "2026-11-22打包脚本简化：package-arm64.ps1默认导出output/monopoly-world-0.7.6-arm64.tar，删除Compose模板读取与Compose/env/SHA256产物生成；保留版本/输出目录参数、ARM64校验、防覆盖与UTF-8 BOM；output加入Git忽略，部署文档同步，PowerShell 5.1/7语法解析通过；未重新执行镜像构建或容器测试",
+    "2026-11-22 Windows启动修复：PowerShell使用npm.cmd，不更改执行策略；发现3000/3001位于Windows保留范围，scripts/dev.mjs增加可用端口探测及4000/4001/系统空闲端口回退，动态配置API/WebSocket代理并在前端启动失败时关闭后端；npm.cmd run dev实际启动，首页200、前端/api/health返回ok:true，脚本语法检查通过；README/部署说明/AGENTS同步",
+    "2026-11-22：用户确认当前联机功能测试无误，阶段五完成；新增workflow/ITERATION_LOG.md作为后续唯一状态/迭代记录入口，current_state.json与STAGE_PROGRESS.md在本次同步后归档"
   ],
-  "next_task": "继续公网HTTPS/Docker部署及四位真人异地完整对局验收；手机最后统一处理，匹配后续迭代",
+  "next_task": "等待后续迭代需求；仅在workflow/ITERATION_LOG.md维护任务状态与优化记录",
   "tech_stack": {
     "language": "TypeScript",
     "architecture": "Monorepo (packages/core, packages/protocol, packages/client, packages/server)",
@@ -112,29 +118,14 @@
     "phase_3_5": "阶段三审查整改 (UI-1/UI-2 与 P3 修复完成并通过 pi 独立终验，门禁完全解除)",
     "phase_4": "开局房间配置与玩家交易系统 (已交付并通过代码审查)",
     "phase_4_5": "阶段四审查整改 (T-1 + P0-A/P0-B + P2/P3 全部完成并通过 pi 终验，门禁解除)",
-    "phase_5": "私人房间权威联机开发、本机Socket/存档恢复和四隔离浏览器验收完成；待公网部署及四位真人异地验收"
+    "phase_5": "已完成：用户于2026-11-22确认当前联机功能测试无误，进入迭代优化"
   },
-  "review_report": "workflow/CODE_REVIEW_PHASE5.md（实现自查与自动化；非独立审查/公网验收）",
+  "review_report": "workflow/CODE_REVIEW_PHASE5.md（历史实现自查）；最终联机验收依据用户2026-11-22确认，后续记录见workflow/ITERATION_LOG.md",
   "last_validation": {
-    "date": "2026-11-22T11:20:27+08:00",
-    "result": "PASSED_LOCAL_PENDING_REMOTE",
-    "checks": [
-      "npm test：core/server/client全部通过，含原规则/DOM/AI/交易A～H、10分钟房间生命周期和新BGM服务端回归",
-      "npm run build及最终npm run build:client通过，静态资源包含8首MP3",
-      "node packages/server/test/browser.mjs：22项通过，runtimeErrors为空；8曲真实解码/播放、本地全屏换曲、默认曲、联机选曲/重连同步及设置保留准备状态",
-      "BGM服务端白名单/房主权限/存档/旧数据默认值/开局曲目锁定、已准备保留/未准备不自动准备、8曲HEAD/Range/尾段/416边界通过",
-      "8首资源总计23741214字节，与C:/CloudMusic原文件逐一SHA-256一致；房间BGM设置和本地选择截图已检查",
-      "服务重启后3000/3001默认曲HEAD均200且audio/mpeg、Range206；开发入口Tailwind与BGM样式核验通过"
-    ],
-    "limitations": [
-      "Docker在当前Windows环境不可用，容器配置尚未实际构建",
-      "公网域名/HTTPS与四名真人不同网络完整对局尚未验收",
-      "单进程SQLite，无多实例分房、账号体系或匹配",
-      "Node内置SQLite仍显示实验性提示，主JS分块大于500kB提示保留",
-      "手机适配、落地建房模式的对局时长评估仍为后续任务",
-      "强制终止进程/网络黑洞可能无法发送关闭事件，需最多约10秒心跳检测；此窗口内仍可能自动行动，旧页面须刷新加载客户端生命周期处理",
-      "浏览器可能禁止无交互自动播放，BGM提供播放按钮；联机同步曲目，不同步各设备采样级播放进度"
-    ]
+    "date": "2026-11-22T17:40:08+08:00",
+    "result": "PHASE5_ACCEPTED_BY_USER",
+    "source": "用户明确确认：当前联机功能已测试无误",
+    "note": "本轮仅完成工作流切换，未重新执行游戏测试或镜像打包；历史自动化与部署检查保留在validation_history和原报告中。"
   },
   "visual_design_review": {
     "status": "OPTION_1_RETAINED",
@@ -148,5 +139,57 @@
     "id": "restored-pre-atlas",
     "status": "RESTORED",
     "note": "修改前快照已恢复；不再启用atlas主题"
+  },
+  "last_packaging_script_update": {
+    "date": "2026-11-22T17:06:34+08:00",
+    "result": "SYNTAX_CHECKED_NOT_BUILT",
+    "defaultOutput": "output/monopoly-world-0.7.6-arm64.tar",
+    "artifacts": [
+      "image tar"
+    ],
+    "checks": [
+      "PowerShell 5.1与7语法解析通过",
+      "未重新执行镜像构建或容器测试"
+    ]
+  },
+  "last_dev_start": {
+    "date": "2026-11-22T17:22:46+08:00",
+    "result": "RUNNING",
+    "frontend": "http://localhost:4000",
+    "backend": "http://localhost:4001",
+    "processId": 22708,
+    "checks": [
+      "npm.cmd run dev完成core/protocol/server编译并启动",
+      "Windows IPv4/IPv6均将2940至3339范围内的3000/3001列为保留端口",
+      "首页HTTP200且包含React root",
+      "前端代理/api/health返回ok:true",
+      "node --check scripts/dev.mjs通过"
+    ],
+    "scope": "仅本地开发启动器与文档；未运行游戏功能测试、未重建Docker镜像"
+  },
+  "validation_history": [
+    {
+      "date": "2026-11-22T15:44:07+08:00",
+      "result": "ARM64_ROOT_IMAGE_PACKAGED_PENDING_NAS_ACCEPTANCE",
+      "checks": [
+        "Docker buildx linux/arm64构建/导出成功；编译阶段复用原有缓存，默认Config.User=root，镜像280173858字节",
+        "导出tar重新加载成功；tar285868032字节，SHA256=5bcbe88f51b92ce48b168e9558ed786cdffdcc1d3c23dfa5896179d63b2ef143",
+        "已执行检查返回PASS：原node镜像在UID0/mode0700挂载目录复现SQLite无法打开，新root镜像默认身份0:0可打开数据库、健康接口/Socket.IO创建房间/AI开局、同卷删除重建后身份与原局恢复、首页及8首BGM正常；报告tmp/phase5-root-image-check.json，临时容器及卷已清理",
+        "打包脚本PowerShell 5.1解析与生成Compose版本检查通过",
+        "用户要求停止后续测试，已运行的检查返回完成结果；本轮未再追加测试，未重新运行全量npm或浏览器回归"
+      ],
+      "limitations": [
+        "用户已确认旧版加user:0:0后可在极空间启动；新版默认root镜像尚待用户导入NAS实机验收",
+        "本机ARM64运行采用x64 Docker Desktop仿真；公网四名真人完整对局和手机适配尚未验收",
+        "仅调整容器运行用户，root仍不能解决只读挂载或NAS文件系统自身不可写的问题"
+      ]
+    }
+  ],
+  "workflow_tracking": {
+    "mode": "ITERATION_LOG_ONLY",
+    "active_record": "workflow/ITERATION_LOG.md",
+    "phase_tracking_archived": true,
+    "archived_at": "2026-11-22T17:40:08+08:00",
+    "rule": "后续仅更新ITERATION_LOG.md中的状态和迭代记录，不再同步本文件或STAGE_PROGRESS.md等旧状态信息"
   }
 }

@@ -23,9 +23,10 @@ export interface AutoPlayNotice { id: string; playerId: string; reason: 'TIMEOUT
 export interface RoomPacket { room: RoomView; frames: GameFrame[]; full: boolean; autoPlayed?: AutoPlayNotice[] }
 export interface SessionInfo { token?: string; nextSeq: number; memberId?: string; roomId?: string }
 export const ROOM_DEFAULTS: Partial<GameConfig> = {
-  startingCash: 8_000_000, turnTimeoutSeconds: 15, victoryCondition: 'LAST_MAN_STANDING',
+  startingCash: 8_000_000, victoryCondition: 'LAST_MAN_STANDING',
   mandatoryAuction: false, freeParkingPool: false, doubleSalaryOnGo: false, jailRentCollection: false, allowTrading: false,
   targetCashGoal: 30_000_000, maxTurnLimit: 50,
 };
 
-export { getPopupDuration, formatPopupEvent, formatEventLogMessage, presentationDuration } from './presentation.js';
+export { roundDisplayMoney } from './money.js';
+export { getPopupDuration, formatPopupEvent, formatEventLogMessage, getRentTransfer, isVisibleLogEvent, playerLogLabel, describeEventNotice, eventNoticeDuration, presentationDuration, DICE_ROLL_DURATION_MS, RENT_TRANSFER_DURATION_MS, type RentTransfer } from './presentation.js';

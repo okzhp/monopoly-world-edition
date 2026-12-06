@@ -23,7 +23,9 @@
     "dev:server": "npm --workspace=@monopoly/server run start",
     "test:server": "npm run build:core && npm run build:protocol && npm run build:server && npm --workspace=@monopoly/server run test",
     "start": "npm --workspace=@monopoly/server run start",
-    "test:browser": "npm run build && node packages/server/test/browser.mjs"
+    "test:browser": "npm run build && node packages/server/test/browser.mjs",
+    "test:mobile": "npm run build && node packages/server/test/mobile-browser.mjs",
+    "test:package": "npm run build && node scripts/verify-runtime.mjs"
   },
   "keywords": [
     "monopoly",

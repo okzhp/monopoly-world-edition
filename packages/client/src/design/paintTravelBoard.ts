@@ -1,4 +1,5 @@
-import type { PlayerState, TileDefinition, TileRuntimeState } from '@monopoly/core';
+import type { PlayerState, TileDefinition, TileRuntimeState, TileType } from '@monopoly/core';
+import { drawSpecialTileSymbol } from '../utils/boardArtwork.js';
 import { formatCurrency, getOwnershipMarkLayout, type BoardTileRect } from '../utils/boardLayout.js';
 import { modelFrame } from '../three/models.js';
 import { travelGroups, travelTheme as t } from './travelTheme.js';
@@ -35,25 +36,18 @@ function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, x, y);
 }
 
-/** Print-like symbols, all with the same rounded stroke and inset medallion. */
-export function paintTravelSymbol(ctx: CanvasRenderingContext2D, type: string, x: number, y: number, size = 36) {
+export function paintTravelSymbol(ctx: CanvasRenderingContext2D, type: TileType, x: number, y: number, size = 36) {
+  if (drawSpecialTileSymbol(ctx, type, x, y, size)) return;
+
   ctx.save(); ctx.translate(x, y); ctx.scale(size / 36, size / 36);
   ctx.strokeStyle = t.ink; ctx.fillStyle = t.ink; ctx.lineWidth = 1.8;
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   ctx.beginPath(); ctx.arc(0, 0, 24, 0, Math.PI * 2); ctx.strokeStyle = '#a596754a'; ctx.stroke(); ctx.strokeStyle = t.ink;
-  if (type === 'CHANCE' || type === 'CHEST') {
-    label(ctx, type === 'CHANCE' ? '?' : '!', 0, 1, 31, type === 'CHANCE' ? '#9a663d' : '#98605a', 700);
-  } else if (type === 'GO') {
-    ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-12, 0); ctx.moveTo(5, -9); ctx.lineTo(14, 0); ctx.lineTo(5, 9); ctx.stroke();
-  } else if (type === 'JAIL' || type === 'GO_TO_JAIL') {
-    ctx.strokeRect(-12, -13, 24, 26);
-    for (const sx of [-5, 3]) { ctx.beginPath(); ctx.moveTo(sx, -13); ctx.lineTo(sx, 13); ctx.stroke(); }
-    if (type === 'GO_TO_JAIL') { ctx.beginPath(); ctx.moveTo(-18, 1); ctx.lineTo(7, 1); ctx.lineTo(1, -5); ctx.moveTo(7, 1); ctx.lineTo(1, 7); ctx.stroke(); }
-  } else if (type === 'FREE_PARKING' || type === 'AIRPORT') {
+  if (type === 'AIRPORT') {
     ctx.beginPath(); ctx.roundRect(-14, -6, 28, 17, 4); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(-10, -6); ctx.lineTo(-7, -14); ctx.lineTo(7, -14); ctx.lineTo(11, -6); ctx.stroke();
     for (const sx of [-9, 9]) { ctx.beginPath(); ctx.arc(sx, 12, 2.5, 0, Math.PI * 2); ctx.fill(); }
-    if (type === 'AIRPORT') { ctx.beginPath(); ctx.moveTo(-10, 17); ctx.lineTo(10, 17); ctx.stroke(); }
+    ctx.beginPath(); ctx.moveTo(-10, 17); ctx.lineTo(10, 17); ctx.stroke();
   } else if (type === 'TAX') {
     ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(0, 15); ctx.moveTo(-13, -8); ctx.lineTo(13, -8);
     ctx.moveTo(-9, -8); ctx.lineTo(-15, 3); ctx.lineTo(-3, 3); ctx.closePath();
@@ -103,12 +97,10 @@ export function paintTravelTile(ctx: CanvasRenderingContext2D, rect: BoardTileRe
     ctx.restore(); label(ctx, '已抵押', x + w / 2, y + h - 16, 12, '#925a55');
   }
   if (owner) {
-    const { strip, badge } = getOwnershipMarkLayout(rect);
+    const { strip } = getOwnershipMarkLayout(rect);
     ctx.save(); ctx.globalAlpha = runtime.isMortgaged ? .45 : 1; ctx.fillStyle = owner.color;
     ctx.fillRect(strip.x, strip.y, strip.width, strip.height);
-    ctx.fillStyle = t.ivoryLight; ctx.fillRect(badge.x, badge.y, badge.width, badge.height);
-    ctx.strokeStyle = owner.color; ctx.strokeRect(badge.x + .5, badge.y + .5, badge.width - 1, badge.height - 1);
-    label(ctx, owner.id.toUpperCase(), badge.x + badge.width / 2, badge.y + badge.height / 2, 10, t.ink); ctx.restore();
+    ctx.restore();
   }
   if (state !== 'normal') {
     ctx.strokeStyle = state === 'actionable' ? '#56988f' : t.goldEdge;

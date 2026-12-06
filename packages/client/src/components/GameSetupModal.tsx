@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { HouseRuleHelp } from './HouseRuleHelp.js';
 import { GameConfig, DEFAULT_GAME_CONFIG } from '@monopoly/core';
 import { PlayerSetupConfig } from '../types/client.js';
 
@@ -33,7 +34,6 @@ export const GameSetupModal: React.FC<GameSetupModalProps> = ({
 
   const startingCash = DEFAULT_GAME_CONFIG.startingCash;
   const [mandatoryAuction, setMandatoryAuction] = useState<boolean>(DEFAULT_GAME_CONFIG.mandatoryAuction);
-  const [freeParkingPool, setFreeParkingPool] = useState<boolean>(DEFAULT_GAME_CONFIG.freeParkingPool);
   const [doubleSalaryOnGo, setDoubleSalaryOnGo] = useState<boolean>(DEFAULT_GAME_CONFIG.doubleSalaryOnGo);
   const [allowTrading, setAllowTrading] = useState<boolean>(DEFAULT_GAME_CONFIG.allowTrading);
   const [jailRentCollection, setJailRentCollection] = useState<boolean>(DEFAULT_GAME_CONFIG.jailRentCollection);
@@ -79,7 +79,6 @@ export const GameSetupModal: React.FC<GameSetupModalProps> = ({
       gameMode,
       startingCash,
       mandatoryAuction,
-      freeParkingPool,
       doubleSalaryOnGo,
       allowTrading,
       jailRentCollection,
@@ -105,12 +104,6 @@ export const GameSetupModal: React.FC<GameSetupModalProps> = ({
               <div className="text-xs font-semibold opacity-90">定制胜利条件、对局人数与商业房规</div>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-full bg-black/20 hover:bg-black/30 flex items-center justify-center font-bold text-slate-900 transition"
-          >
-            ✕
-          </button>
         </div>
 
         {/* 表单内容 */}
@@ -306,7 +299,8 @@ export const GameSetupModal: React.FC<GameSetupModalProps> = ({
                   onChange={(e) => setTurnTimeoutSeconds(Number(e.target.value))}
                   className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-slate-200 font-semibold focus:outline-none"
                 >
-                  <option value={15}>15 秒 (默认)</option>
+                  <option value={DEFAULT_GAME_CONFIG.turnTimeoutSeconds}>{DEFAULT_GAME_CONFIG.turnTimeoutSeconds} 秒 (默认)</option>
+                  <option value={15}>15 秒</option>
                   <option value={30}>30 秒</option>
                   <option value={60}>60 秒 (深思熟虑)</option>
                   <option value={0}>无限制 (随心而动)</option>
@@ -325,6 +319,7 @@ export const GameSetupModal: React.FC<GameSetupModalProps> = ({
                   className="rounded border-slate-700 text-amber-500 focus:ring-amber-500"
                 />
                 <span className="font-bold text-amber-300">开启玩家间自由交易（地产与现金双向置换/还价）</span>
+                <HouseRuleHelp rule="allowTrading"/>
               </label>
 
               <label className="flex items-center gap-2 cursor-pointer">
@@ -335,16 +330,7 @@ export const GameSetupModal: React.FC<GameSetupModalProps> = ({
                   className="rounded border-slate-700 text-amber-500 focus:ring-amber-500"
                 />
                 <span>放弃购买时强制触发公开拍卖（强烈推荐，加速地权流转）</span>
-              </label>
-
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={freeParkingPool}
-                  onChange={(e) => setFreeParkingPool(e.target.checked)}
-                  className="rounded border-slate-700 text-amber-500 focus:ring-amber-500"
-                />
-                <span>免费停车场奖池累积（税费/罚款注入奖池，停泊者独享）</span>
+                <HouseRuleHelp rule="mandatoryAuction"/>
               </label>
 
               <label className="flex items-center gap-2 cursor-pointer">
@@ -355,6 +341,7 @@ export const GameSetupModal: React.FC<GameSetupModalProps> = ({
                   className="rounded border-slate-700 text-amber-500 focus:ring-amber-500"
                 />
                 <span>精准停留在起点薪水翻倍 ($400)</span>
+                <HouseRuleHelp rule="doubleSalaryOnGo"/>
               </label>
 
               <label className="flex items-center gap-2 cursor-pointer">
@@ -365,6 +352,7 @@ export const GameSetupModal: React.FC<GameSetupModalProps> = ({
                   className="rounded border-slate-700 text-amber-500 focus:ring-amber-500"
                 />
                 <span>狱中服刑期间允许正常收取地产租金</span>
+                <HouseRuleHelp rule="jailRentCollection"/>
               </label>
             </div>
           </div>

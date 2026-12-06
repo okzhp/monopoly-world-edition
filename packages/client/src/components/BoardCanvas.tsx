@@ -2,35 +2,35 @@ let visualTime=0;
 const buildingStages=new Map<string,{count:number;start:number}>();
 import {modelFrame} from '../three/models.js';
 import {BoardViewport} from './BoardViewport.js';
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { PlayerState, TileRuntimeState, TileDefinition, getTile } from '@monopoly/core';
 import { computeBoardLayout, COLOR_GROUP_PALETTE, getTokenPlacement, getOwnershipMarkLayout, formatCurrency, getPlayerShortBadge, FIXED_BOARD_SIZE } from '../utils/boardLayout.js';
 import { soundFx } from '../utils/audio.js';
-import { drawBoardArtwork, loadBoardArtwork } from '../utils/boardArtwork.js';
+import { drawBoardArtwork } from '../utils/boardArtwork.js';
+import { useGameColors, useColorGroupPalette } from '../theme/ColorTheme.js';
+import { mixColor, type ColorGroupPalette } from '../theme/gameColors.js';
+import { useGameViewport } from '../utils/gameViewport.js';
+import { mobileColumns } from '../utils/mobileLayout.js';
 import type { VisualMovement } from '../animations/EventPresentationQueue.js';
 
 interface BoardCanvasProps {
   players: readonly PlayerState[];
   tiles: readonly TileRuntimeState[];
-  currentPlayerId: string;
   onTileClick: (tileId: number) => void;
   selectedTileId: number | null;
   movingPlayerId: string | null;
   targetPosition: number | null;
   freeParkingPool: number;
   highlightTileIds?: number[];
-  highlightOwnerId?: string | null;
   interactionMode?: 'MORTGAGE' | 'UNMORTGAGE' | null;
   onMovementComplete?: () => void;
   children?: React.ReactNode;
   paused?: boolean;
   movement?: VisualMovement|null;
   managedMotion?: boolean;
-  salaryAmount?: number;
 }
 
 interface TokenAnimState {
-  playerId: string;
   currentPos: number;
   targetPos: number;
   isMoving: boolean;
@@ -43,20 +43,23 @@ interface TokenAnimState {
 export const BoardCanvas: React.FC<BoardCanvasProps> = ({
   players,
   tiles,
-  currentPlayerId,
   onTileClick,
   selectedTileId,
   freeParkingPool,
   highlightTileIds,
-  highlightOwnerId,
   interactionMode,
   onMovementComplete,
   children,
   paused = false,
   movement,
   managedMotion=false,
-  salaryAmount=2_000_000,
 }) => {
+  const { colors } = useGameColors();
+  const palette = useColorGroupPalette();
+  const viewport = useGameViewport();
+  const mobileFit = mobileColumns(viewport.width, viewport.height).board / FIXED_BOARD_SIZE.width;
+  const fontScale = viewport.mobile ? Math.min(1.55, Math.max(1, .54 / mobileFit)) : 1;
+  const mortgageFontSize = viewport.mobile ? Math.round(20 * fontScale) : 13;
   const pausedRef=useRef(paused); pausedRef.current=paused;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   // The board and its columns keep their CSS-pixel dimensions on window resize.
@@ -67,46 +70,43 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
   const animStatesRef = useRef<Map<string, TokenAnimState>>(new Map());
   const prevPlayerPosRef = useRef<Map<string, number>>(new Map());
   const wasAnyMovingRef = useRef<boolean>(false);
+  const appliedMovementId = useRef<number>();
 
-  useEffect(() => {
-    void loadBoardArtwork();
-  }, []);
-
-  // 监听玩家位置变化，触发跳跃队列
-  useEffect(() => {
+  // Install source positions before any canvas frame can see the updated snapshot.
+  useLayoutEffect(() => {
+    if (!movement) {
+      appliedMovementId.current = undefined;
+      if (managedMotion) wasAnyMovingRef.current = false;
+    }
     players.forEach((p) => {
       const prevPos = prevPlayerPosRef.current.get(p.id);
-      let anim = animStatesRef.current.get(p.id);
+      const anim = animStatesRef.current.get(p.id);
 
-      if (!anim) {
-        anim = {
-          playerId: p.id,
+      if (!anim || (managedMotion && movement?.playerId !== p.id)) {
+        animStatesRef.current.set(p.id, {
           currentPos: p.position,
           targetPos: p.position,
           isMoving: false,
           hopProgress: 0,
-        };
-        animStatesRef.current.set(p.id, anim);
-        prevPlayerPosRef.current.set(p.id, p.position);
+        });
       } else if (!managedMotion && prevPos !== undefined && prevPos !== p.position) {
         anim.targetPos = p.position;
         anim.isMoving = true;
         wasAnyMovingRef.current = true;
-        prevPlayerPosRef.current.set(p.id, p.position);
       }
+      prevPlayerPosRef.current.set(p.id, p.position);
     });
-  }, [players,managedMotion]);
-
-  useEffect(()=>{
-    if(!movement)return;
-    const anim=animStatesRef.current.get(movement.playerId);
-    if(!anim)return;
-    Object.assign(anim,{currentPos:movement.from,targetPos:movement.to,isMoving:true,hopProgress:0,direction:movement.steps<0?-1:1,stepsRemaining:Math.abs(movement.steps),teleport:movement.teleport});
-    wasAnyMovingRef.current=true;
-  },[movement?.id]);
+    if (!movement || appliedMovementId.current === movement.id) return;
+    appliedMovementId.current = movement.id;
+    animStatesRef.current.set(movement.playerId, {
+      currentPos: movement.from, targetPos: movement.to, isMoving: true, hopProgress: 0,
+      direction: movement.steps < 0 ? -1 : 1, stepsRemaining: Math.abs(movement.steps), teleport: movement.teleport,
+    });
+    wasAnyMovingRef.current = true;
+  }, [players, managedMotion, movement]);
 
   // 绘制循环 (RequestAnimationFrame)
-  useEffect(() => {
+  useLayoutEffect(() => {
     let animFrameId: number;
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -120,7 +120,7 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
 
     const boardWidth = canvasSize.width;
     const boardHeight = canvasSize.height;
-    const dpr = window.devicePixelRatio || 1;
+      const dpr = viewport.mobile ? Math.min(2, window.devicePixelRatio || 1) : window.devicePixelRatio || 1;
     canvas.width = boardWidth * dpr;
     canvas.height = boardHeight * dpr;
     canvas.style.width = `${boardWidth}px`;
@@ -137,12 +137,12 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
       ctx.scale(dpr, dpr);
 
       // 1. 清空画布
-      ctx.fillStyle = '#0b1329';
+      ctx.fillStyle = colors.board;
       ctx.fillRect(0, 0, boardWidth, boardHeight);
 
       const rects = computeBoardLayout(boardWidth, boardHeight);
 
-      // 2. 绘制中央棋盘背景 (绿色草坪质感，对齐图一)
+      // 2. 浅蓝棋盘底板，保留低对比度纹理和边框。
       const cornerSize = rects[0].width;
       const centerRect = {
         x: cornerSize,
@@ -151,23 +151,11 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
         h: boardHeight - 2 * cornerSize,
       };
 
-      // 中央区域绿色草坪渐变填充 (对齐图一)
-      const grassGrad = ctx.createRadialGradient(
-        boardWidth / 2,
-        boardHeight / 2,
-        40,
-        boardWidth / 2,
-        boardHeight / 2,
-        centerRect.w / 1.3
-      );
-      grassGrad.addColorStop(0, '#258965');
-      grassGrad.addColorStop(0.5, '#17674f');
-      grassGrad.addColorStop(1, '#104737');
-      ctx.fillStyle = grassGrad;
+      ctx.fillStyle = colors.board;
       ctx.fillRect(centerRect.x, centerRect.y, centerRect.w, centerRect.h);
 
       // 中央微弱方格纹理
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.025)';
+      ctx.strokeStyle = 'rgba(69, 111, 143, 0.045)';
       ctx.lineWidth = 1;
       const gridSize = centerRect.w / 6;
       const gridHeight = centerRect.h / 6;
@@ -184,7 +172,7 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
       }
 
       // 中央装饰内边框
-      ctx.strokeStyle = '#14532d';
+      ctx.strokeStyle = mixColor(colors.board, '#172b3a', .18);
       ctx.lineWidth = 2;
       ctx.strokeRect(centerRect.x + 4, centerRect.y + 4, centerRect.w - 8, centerRect.h - 8);
 
@@ -200,20 +188,16 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
         ctx.save();
 
         // 基础地块背景 (需求 5：地皮底色浅灰色)
-        if (rect.side !== 'CORNER') {
-          ctx.fillStyle = isHovered ? '#fff6e3' : '#f4efe3';
-        } else {
-          ctx.fillStyle = isHovered ? '#1e293b' : '#0f172a';
-        }
+        ctx.fillStyle = isHovered ? '#fff6e3' : '#f4efe3';
         ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
 
         // 基础边框
-        ctx.strokeStyle = rect.side === 'CORNER' ? '#334155' : '#94a3b8';
+        ctx.strokeStyle = '#94a3b8';
         ctx.lineWidth = 1;
         ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
 
         // 绘制地块内部属性（颜色条、明显小房子、地名、地价、角格）
-        drawTileContent(ctx, rect, tileDef, tileRuntime,salaryAmount);
+        drawTileContent(ctx, rect, tileDef, tileRuntime, players.find(p => p.id === tileRuntime?.ownerId)?.color, palette, fontScale, mortgageFontSize);
 
         // 如果处于抵押/赎回模式且该地块不可操作，加盖暗化遮罩
         if (isInteractionActive && !isHighlighted) {
@@ -230,7 +214,6 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
         const tileRuntime = tiles[rect.id];
         const isSelected = selectedTileId === rect.id;
         const isHighlighted = highlightTileIds?.includes(rect.id);
-        const isCurrentPlayerHere = players.find((p) => p.id === currentPlayerId)?.position === rect.id;
 
         // 4.1 抵押/赎回模式下符合条件的地块：弹出放大 + 4 条边完整高亮金色/蓝色边框 + 顶部浮雕徽章
         if (isInteractionActive && isHighlighted) {
@@ -285,7 +268,7 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
             centerX: drawX + drawW / 2,
             centerY: drawY + drawH / 2,
           };
-          drawTileContent(ctx, adjustedRect, tileDef, tileRuntime,salaryAmount);
+          drawTileContent(ctx, adjustedRect, tileDef, tileRuntime, players.find(p => p.id === tileRuntime?.ownerId)?.color, palette, fontScale, mortgageFontSize);
 
           // 4) 4 条边完整高亮边框 (3.5px)
           ctx.strokeStyle = isMortgage ? '#f59e0b' : '#0284c7';
@@ -304,28 +287,14 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
           ctx.strokeRect(rect.x + 1.75, rect.y + 1.75, rect.width - 3.5, rect.height - 3.5);
           ctx.restore();
         }
-        // 4.3 行动玩家停留地块光环
-        else if (!isInteractionActive && isCurrentPlayerHere) {
-          ctx.save();
-          ctx.strokeStyle = 'rgba(245, 158, 11, 0.85)';
-          ctx.lineWidth = 2.5;
-          ctx.strokeRect(rect.x + 2, rect.y + 2, rect.width - 4, rect.height - 4);
-          ctx.restore();
-        }
       });
 
-      // 4. Keep the owner stripe and badge inset, preserving the open central board.
+      // 4. Keep the owner stripe inset, preserving the open central board.
       rects.forEach((rect) => {
         const tileRuntime = tiles[rect.id];
         if (tileRuntime?.ownerId) {
           const owner = players.find((p) => p.id === tileRuntime.ownerId);
-          if (owner) {
-            drawOwnershipMark(ctx, rect, owner,!!tileRuntime.isMortgaged);
-            if(highlightOwnerId===owner.id){
-              ctx.save();ctx.strokeStyle=owner.color;ctx.globalAlpha=.75;ctx.lineWidth=2;
-              ctx.strokeRect(rect.x+5,rect.y+5,rect.width-10,rect.height-10);ctx.restore();
-            }
-          }
+          if (owner) drawOwnershipMark(ctx, rect, owner, !!tileRuntime.isMortgaged);
         }
       });
 
@@ -337,7 +306,7 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
         animStatesRef.current,
         dt,
         () => {
-          if (wasAnyMovingRef.current) {
+          if (wasAnyMovingRef.current && !pausedRef.current) {
             wasAnyMovingRef.current = false;
             onMovementComplete?.();
           }
@@ -350,16 +319,16 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
 
     animFrameId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(animFrameId);
-  }, [canvasSize, tiles, players, currentPlayerId, hoveredTileId, selectedTileId, freeParkingPool, highlightTileIds, highlightOwnerId, interactionMode, onMovementComplete,movement?.id,salaryAmount]);
+  }, [canvasSize, tiles, players, hoveredTileId, selectedTileId, freeParkingPool, highlightTileIds, interactionMode, onMovementComplete,movement?.id,colors.board,palette,fontScale,mortgageFontSize,viewport.mobile]);
 
   // 鼠标点击地块
-  const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const handleCanvasPoint = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
     const rect = canvas.getBoundingClientRect();
-    const x = (e.clientX - rect.left) * canvasSize.width / rect.width;
-    const y = (e.clientY - rect.top) * canvasSize.height / rect.height;
+    const x = (clientX - rect.left) * canvasSize.width / rect.width;
+    const y = (clientY - rect.top) * canvasSize.height / rect.height;
 
     const rects = computeBoardLayout(canvasSize.width, canvasSize.height);
     for (const r of rects) {
@@ -392,17 +361,18 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
   };
 
   return (
-    <BoardViewport overlay={children}>
+    <BoardViewport overlay={children} onBoardTap={handleCanvasPoint}>
         <canvas
           ref={canvasRef}
           data-testid="board-canvas"
           data-movement-from={movement?.from}
           data-movement-to={movement?.to}
           data-movement-steps={movement?.steps}
-          onClick={handleCanvasClick}
-          onMouseMove={handleMouseMove}
+          onClick={event => handleCanvasPoint(event.clientX, event.clientY)}
+          onMouseMove={viewport.mobile ? undefined : handleMouseMove}
           onMouseLeave={() => setHoveredTileId(null)}
-          className="rounded-2xl shadow-2xl shadow-blue-950/60 cursor-pointer border border-slate-800 transition-transform active:scale-[0.999] block"
+          className="rounded-2xl cursor-pointer border transition-transform active:scale-[0.999] block"
+          style={{ borderColor: 'var(--game-board-line, #c2c4c7)' }}
         />
     </BoardViewport>
   );
@@ -416,25 +386,15 @@ function drawTileContent(
   rect: ReturnType<typeof computeBoardLayout>[0],
   def: TileDefinition,
   runtime: TileRuntimeState | undefined,
-  salary=2_000_000
+  ownerColor = '#16965e',
+  palette: ColorGroupPalette = COLOR_GROUP_PALETTE,
+  fontScale = 1,
+  mortgageFontSize = 13
 ) {
   const { x, y, width: w, height: h, side } = rect;
 
-  // A player facing either side reads the tile upright; horizontal rows stay as before.
-  if (side === 'LEFT' || side === 'RIGHT') {
-    ctx.save();
-    ctx.translate(rect.centerX, rect.centerY);
-    ctx.rotate(side === 'LEFT' ? Math.PI / 2 : -Math.PI / 2);
-    drawTileContent(ctx, {
-      ...rect, x: -h / 2, y: -w / 2, width: h, height: w,
-      centerX: 0, centerY: 0, side: 'BOTTOM',
-    }, def, runtime,salary);
-    ctx.restore();
-    return;
-  }
-
-  // Use a stable local coordinate system so names/prices fit at every board size.
-  if (side !== 'CORNER' && Math.abs(h - 132) > 0.01) {
+  // Normalize only the top and bottom rows. Side tiles use their screen-aligned rectangles.
+  if ((side === 'TOP' || side === 'BOTTOM') && Math.abs(h - 132) > 0.01) {
     const scale = h / 132;
     ctx.save();
     ctx.translate(x, y);
@@ -442,12 +402,12 @@ function drawTileContent(
     drawTileContent(ctx, {
       ...rect, x: 0, y: 0, width: w / scale, height: 132,
       centerX: w / scale / 2, centerY: 66,
-    }, def, runtime,salary);
+    }, def, runtime, ownerColor, palette, fontScale, mortgageFontSize);
     ctx.restore();
     return;
   }
 
-  drawTileFace(ctx, rect, def, runtime, salary);
+  drawTileFace(ctx, rect, def, runtime, ownerColor, palette, fontScale, mortgageFontSize);
 }
 
 function drawTileFace(
@@ -455,32 +415,22 @@ function drawTileFace(
   rect: ReturnType<typeof computeBoardLayout>[0],
   def: TileDefinition,
   runtime: TileRuntimeState | undefined,
-  salary = 2_000_000
+  ownerColor = '#16965e',
+  colorPalette: ColorGroupPalette = COLOR_GROUP_PALETTE,
+  fontScale: number,
+  mortgageFontSize: number
 ) {
   const { x, y, width: w, height: h, side } = rect;
 
-  // 1. 角格特殊渲染 (风格二：现代精致微质感立体风)
-  if (side === 'CORNER') {
-    drawCornerTile(ctx, rect, def, salary);
-    return;
-  }
-
-  // 2. 机会与命运格特殊渲染 (风格二：现代精致微质感立体风)
-  if (def.type === 'CHANCE') {
-    drawModernChanceTile(ctx, rect);
-    return;
-  }
-  if (def.type === 'CHEST') {
-    drawModernDestinyTile(ctx, rect);
-    return;
-  }
+  const sideTile = side === 'LEFT' || side === 'RIGHT';
+  if (drawBoardArtwork(ctx, def, x, y, w, h, fontScale)) return;
 
   // 2. 普通地产：绘制顶部/内侧色块条与明显的绿色小房子 (需求：增大50%土地颜色的面积，22 -> 33)
   const isProperty = def.type === 'PROPERTY' && !!def.colorGroup;
-  const barSize = 33; // 土地颜色色块条厚度 (增加 50% 面积：22 * 1.5 = 33)
+  const barSize = sideTile ? w / 4 : 33;
 
   if (isProperty && def.colorGroup) {
-    const palette = COLOR_GROUP_PALETTE[def.colorGroup] || { bg: '#64748b', border: '#475569', text: '#fff' };
+    const palette = colorPalette[def.colorGroup] || { bg: '#64748b', border: '#475569', text: '#fff' };
 
     ctx.save();
     ctx.fillStyle = palette.bg;
@@ -491,25 +441,25 @@ function drawTileFace(
       ctx.lineWidth = 1;
       ctx.strokeRect(x, y, w, barSize);
       // 在加大的色条上明显表明当前建造的房子
-      drawHouses(ctx, x, y, w, barSize, runtime?.houses || 0);
+      drawHouses(ctx, x, y, w, barSize, runtime?.houses || 0, false, ownerColor);
     } else if (side === 'LEFT') {
       ctx.fillRect(x + w - barSize, y, barSize, h);
       ctx.strokeStyle = palette.border;
       ctx.lineWidth = 1;
       ctx.strokeRect(x + w - barSize, y, barSize, h);
-      drawHouses(ctx, x + w - barSize, y, barSize, h, runtime?.houses || 0, true);
+      drawHouses(ctx, x + w - barSize, y, barSize, h, runtime?.houses || 0, true, ownerColor);
     } else if (side === 'TOP') {
       ctx.fillRect(x, y + h - barSize, w, barSize);
       ctx.strokeStyle = palette.border;
       ctx.lineWidth = 1;
       ctx.strokeRect(x, y + h - barSize, w, barSize);
-      drawHouses(ctx, x, y + h - barSize, w, barSize, runtime?.houses || 0);
+      drawHouses(ctx, x, y + h - barSize, w, barSize, runtime?.houses || 0, false, ownerColor);
     } else if (side === 'RIGHT') {
       ctx.fillRect(x, y, barSize, h);
       ctx.strokeStyle = palette.border;
       ctx.lineWidth = 1;
       ctx.strokeRect(x, y, barSize, h);
-      drawHouses(ctx, x, y, barSize, h, runtime?.houses || 0, true);
+      drawHouses(ctx, x, y, barSize, h, runtime?.houses || 0, true, ownerColor);
     }
     ctx.restore();
   }
@@ -520,7 +470,7 @@ function drawTileFace(
     ctx.fillStyle = 'rgba(239, 68, 68, 0.25)';
     ctx.fillRect(x, y, w, h);
     ctx.fillStyle = '#dc2626';
-    ctx.font = 'bold 13px sans-serif';
+    ctx.font = `bold ${mortgageFontSize}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('抵押中', rect.centerX, rect.centerY);
@@ -528,137 +478,36 @@ function drawTileFace(
     return;
   }
 
-  // 4. 地名、图标与价格文字绘制 (需求：增大一些图标、文字、金额的间距，字号居中清晰加粗)
+  // 地名与价格使用同一阅读方向。
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
-  // 坐标布局计算：按地块朝向 (BOTTOM, TOP, LEFT, RIGHT) 计算充足宽松的垂直/水平间距
-  let iconX = rect.centerX;
-  let iconY = rect.centerY - 22;
-  let nameX = rect.centerX;
-  let nameY = rect.centerY;
-  let priceX = rect.centerX;
-  let priceY = rect.centerY + 24;
+  const amount = def.price ?? def.taxAmount;
+  const icon = def.type === 'AIRPORT' ? '🚆' : def.type === 'UTILITY' ? (def.id === 12 ? '⚡' : '💧') : def.type === 'TAX' ? '⚖️' : '';
 
-  const hasPrice = !!def.price || !!def.taxAmount;
-
-  if (side === 'BOTTOM') {
-    if (isProperty) {
-      // 底边普通地产：色条在顶部 (y ~ y+33)，文字居中，金额在底部
-      nameY = y + 33 + (h - 33) * 0.44; // y + 76
-      priceY = y + h - 16;              // y + 116，间距达 40px
-    } else {
-      // 底边特殊格 (火车站、公用、税收、机会、命运)
-      if (hasPrice) {
-        iconY = y + 36;
-        nameY = y + 76;
-        priceY = y + 116; // 间距 40px & 40px
-      } else {
-        iconY = y + 48;
-        nameY = y + 88;  // 间距 40px
-      }
-    }
-  } else if (side === 'TOP') {
-    if (isProperty) {
-      // 顶边普通地产：金额在顶部，文字居中，色条在底部 (y+h-33 ~ y+h)
-      priceY = y + 18;
-      nameY = y + (h - 33) * 0.58;     // y + 57，间距达 40px
-    } else {
-      // 顶边特殊格
-      if (hasPrice) {
-        priceY = y + 18;
-        iconY = y + 58;
-        nameY = y + 98; // 间距 40px & 40px
-      } else {
-        iconY = y + 46;
-        nameY = y + 86; // 间距 40px
-      }
-    }
-  } else if (side === 'LEFT') {
-    // 左边地块：色条在内侧 (右边 x+w-33 ~ x+w)，文字与金额在左侧浅灰区居中
-    const contentCenterX = isProperty ? x + (w - barSize) / 2 : rect.centerX;
-    nameX = contentCenterX;
-    priceX = contentCenterX;
-    iconX = contentCenterX;
-
-    if (isProperty) {
-      priceY = y + 22;
-      nameY = y + 55; // 垂直间距 33px，上下边距各 22px
-    } else {
-      if (hasPrice) {
-        priceY = y + 18;
-        iconY = y + 39;
-        nameY = y + 60; // 间距 21px & 21px
-      } else {
-        iconY = y + 28;
-        nameY = y + 54; // 间距 26px
-      }
-    }
-  } else if (side === 'RIGHT') {
-    // 右边地块：色条在内侧 (左边 x ~ x+33)，文字与金额在右侧浅灰区居中
-    const contentCenterX = isProperty ? x + barSize + (w - barSize) / 2 : rect.centerX;
-    nameX = contentCenterX;
-    priceX = contentCenterX;
-    iconX = contentCenterX;
-
-    if (isProperty) {
-      priceY = y + 22;
-      nameY = y + 55; // 垂直间距 33px
-    } else {
-      if (hasPrice) {
-        priceY = y + 18;
-        iconY = y + 39;
-        nameY = y + 60; // 间距 21px & 21px
-      } else {
-        iconY = y + 28;
-        nameY = y + 54; // 间距 26px
-      }
-    }
+  const isBottom = side === 'BOTTOM';
+  const labelWidth = sideTile && isProperty ? w - barSize : w;
+  const nameX = x + (side === 'RIGHT' && isProperty ? barSize : 0) + labelWidth / 2;
+  const nameY = sideTile ? y + h * 0.73 :
+    isProperty ? (isBottom ? y + barSize + (h - barSize) * 0.44 : y + (h - barSize) * 0.58) :
+    y + (isBottom ? (amount ? 76 : 88) : (amount ? 98 : 86));
+  const priceY = sideTile ? y + h * .22 : isBottom ? y + h - 25 : y + 26;
+  const iconY = sideTile ? y + h * 0.48 : y + (isBottom ? (amount ? 36 : 48) : (amount ? 58 : 46));
+  if (icon) {
+    ctx.font = '22px sans-serif';
+    ctx.fillText(icon, nameX, iconY);
   }
 
-  // 4.1 绘制分类图标 (与文字保持充裕间距)
-  if (def.type === 'AIRPORT') {
-    ctx.font = '22px sans-serif';
-    ctx.fillText('🚆', iconX, iconY);
-  } else if (def.type === 'UTILITY') {
-    ctx.font = '22px sans-serif';
-    ctx.fillText(def.id === 12 ? '⚡' : '💧', iconX, iconY);
-  } else if (def.type === 'TAX') {
-    ctx.font = '22px sans-serif';
-    ctx.fillText('⚖️', iconX, iconY);
-  }
-
-  // 4.2 绘制中文地名：居中加粗，与金额保持充裕间距
   ctx.fillStyle = '#0f172a';
-  const displayName = def.name;
-  if (displayName.length > 4) {
-    ctx.font = 'bold 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    const lines: string[] = [];
-    let line = '';
-    for (const char of displayName) {
-      if (line && ctx.measureText(line + char).width > w - 10) {
-        lines.push(line);
-        line = '';
-      }
-      line += char;
-    }
-    if (line) lines.push(line);
-    lines.forEach((text, index) => ctx.fillText(text, nameX, nameY + (index - (lines.length - 1) / 2) * 16, w - 10));
-  } else {
-    ctx.font = 'bold 18px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.fillText(displayName, nameX, nameY, w - 10);
-  }
+  const nameSize = (def.name.length > 4 ? 15 : 18) * fontScale;
+  ctx.font = nameSize + 'px "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif';
+  ctx.fillText(def.name, nameX, nameY, labelWidth - 10);
 
-  // 4.3 绘制价格或税额：居中加粗，前缀使用 $，无英文逗号
-  if (def.price) {
-    ctx.fillStyle = '#1e3a8a';
-    ctx.font = 'bold 17px sans-serif';
-    ctx.fillText(formatCurrency(def.price), priceX, priceY);
-  } else if (def.taxAmount) {
-    ctx.fillStyle = '#b91c1c';
-    ctx.font = 'bold 17px sans-serif';
-    ctx.fillText(formatCurrency(def.taxAmount), priceX, priceY);
+  if (amount !== undefined) {
+    ctx.fillStyle = def.taxAmount ? '#b91c1c' : '#1e3a8a';
+    ctx.font = 'bold ' + 17 * fontScale + 'px sans-serif';
+    ctx.fillText(formatCurrency(amount).slice(1), nameX, priceY);
   }
 
   ctx.restore();
@@ -667,14 +516,15 @@ function drawTileFace(
 /**
  * 绘制单个明显的绿色立体小房子图标 (需求：盖的房屋加大一点)
  */
-function drawSingleGreenHouse(
+function drawHouse(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
   w: number,
-  h: number
+  h: number,
+  color: string
 ) {
-  const frame=modelFrame('house','#16965e');
+  const frame=modelFrame('house',color);
   if(frame){ctx.drawImage(frame,cx-w*.85,cy-h*.8,w*1.7,h*1.6);return;}
   ctx.save();
   const roofH = h * 0.48;
@@ -690,8 +540,8 @@ function drawSingleGreenHouse(
   ctx.ellipse(cx, bottomY + 1.5, halfW * 0.95, 2.5, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // 2. 浅白墙身 (带深绿边框)
-  ctx.fillStyle = '#ffffff';
+  // 2. 玩家色墙身与深色轮廓。
+  ctx.fillStyle = color;
   ctx.strokeStyle = '#14532d';
   ctx.lineWidth = 1.3;
   ctx.beginPath();
@@ -703,13 +553,13 @@ function drawSingleGreenHouse(
   ctx.fillStyle = '#166534';
   ctx.fillRect(cx - halfW * 0.28, bottomY - bodyH * 0.65, halfW * 0.56, bodyH * 0.65);
 
-  // 3. 翠绿立体斜面屋顶 (带醒目白边，对齐图一)
+  // 3. 玩家色立体斜面屋顶与白色高光边。
   ctx.beginPath();
   ctx.moveTo(cx, topY);
   ctx.lineTo(cx + halfW * 1.15, roofBaseY);
   ctx.lineTo(cx - halfW * 1.15, roofBaseY);
   ctx.closePath();
-  ctx.fillStyle = '#22c55e';
+  ctx.fillStyle = color;
   ctx.fill();
   ctx.strokeStyle = '#ffffff';
   ctx.lineWidth = 1.5;
@@ -719,16 +569,17 @@ function drawSingleGreenHouse(
 }
 
 /**
- * 绘制单个红色高楼大厦图标 (地标大厦 Hotel，对齐图二，加大尺寸)
+ * 绘制所属玩家颜色的地标大厦。
  */
-function drawSingleRedHotel(
+function drawHotel(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
   w: number,
-  h: number
+  h: number,
+  color: string
 ) {
-  const frame=modelFrame('hotel','#b93842');
+  const frame=modelFrame('hotel',color);
   if(frame){ctx.drawImage(frame,cx-w*.85,cy-h*.8,w*1.7,h*1.6);return;}
   ctx.save();
   const halfW = w / 2;
@@ -740,14 +591,14 @@ function drawSingleRedHotel(
   ctx.fill();
 
   // 大厦楼体
-  ctx.fillStyle = '#dc2626';
+  ctx.fillStyle = color;
   ctx.fillRect(cx - halfW, cy - h / 2, w, h);
   ctx.strokeStyle = '#ffffff';
   ctx.lineWidth = 1.5;
   ctx.strokeRect(cx - halfW, cy - h / 2, w, h);
 
   // 楼顶小塔
-  ctx.fillStyle = '#991b1b';
+  ctx.fillStyle = color;
   ctx.fillRect(cx - halfW * 0.4, cy - h / 2 - 4, halfW * 0.8, 4);
 
   // 金黄小窗户
@@ -763,7 +614,7 @@ function drawSingleRedHotel(
 }
 
 /**
- * 绘制房屋（需求：盖的房屋加大一点，1~4 栋为立体绿色小房子，5 栋为红色大厦）
+ * 绘制玩家色建筑：1~4 栋房屋，5级为地标大厦。
  */
 function drawHouses(
   ctx: CanvasRenderingContext2D,
@@ -772,7 +623,8 @@ function drawHouses(
   bw: number,
   bh: number,
   count: number,
-  vertical: boolean = false
+  vertical: boolean = false,
+  ownerColor = '#16965e'
 ) {
   const matrix=ctx.getTransform();const key=matrix.e+':'+matrix.f+':'+bx+':'+by;let stage=buildingStages.get(key);if(!stage||stage.count!==count){stage={count,start:visualTime};buildingStages.set(key,stage);}
   if (count <= 0) return;
@@ -782,15 +634,15 @@ function drawHouses(
   ctx.translate(bx+bw/2,by+bh/2);ctx.scale(Math.max(.01,scale),Math.max(.01,scale));ctx.translate(-bx-bw/2,-by-bh/2);
 
   if (count === 5) {
-    // 5 栋：地标大厦 (对齐图二红色大厦，加大尺寸)
+    // 5级：地标大厦，保留放大后的尺寸。
     const hotelW = 36;
     const hotelH = 45;
-    drawSingleRedHotel(ctx, bx + bw / 2, by + bh / 2, hotelW, hotelH);
+    drawHotel(ctx, bx + bw / 2, by + bh / 2, hotelW, hotelH, ownerColor);
     ctx.restore();
     return;
   }
 
-  // 1 ~ 4 栋：明显的绿色立体小房子 (加大尺寸)
+  // 1 ~ 4 栋：玩家色立体房屋。
   const houseCount = Math.min(4, count);
   const houseW = Math.min(22,vertical ? bw-4 : (bw-(houseCount-1)*2)/houseCount);
   const houseH = Math.min(24,vertical ? (bh-(houseCount-1)*2)/houseCount : bh-4);
@@ -801,7 +653,7 @@ function drawHouses(
     let startX = bx + (bw - totalW) / 2 + houseW / 2;
     const centerY = by + bh / 2;
     for (let i = 0; i < houseCount; i++) {
-      drawSingleGreenHouse(ctx, startX, centerY, houseW, houseH);
+      drawHouse(ctx, startX, centerY, houseW, houseH, ownerColor);
       startX += houseW + spacing;
     }
   } else {
@@ -809,557 +661,19 @@ function drawHouses(
     const centerX = bx + bw / 2;
     let startY = by + (bh - totalH) / 2 + houseH / 2;
     for (let i = 0; i < houseCount; i++) {
-      drawSingleGreenHouse(ctx, centerX, startY, houseW, houseH);
+      drawHouse(ctx, centerX, startY, houseW, houseH, ownerColor);
       startY += houseH + spacing;
     }
   }
   ctx.restore();
 }
 
-/**
- * 产权色线与内嵌铭牌：全部位于地块内，编号始终朝向屏幕
- */
-function drawOwnershipMark(ctx:CanvasRenderingContext2D,rect:ReturnType<typeof computeBoardLayout>[number],owner:PlayerState,mortgaged:boolean){
-  const {strip,badge}=getOwnershipMarkLayout(rect);
-  ctx.save();ctx.globalAlpha=mortgaged?.4:1;ctx.fillStyle=owner.color;
-  ctx.fillRect(strip.x,strip.y,strip.width,strip.height);
-  ctx.fillStyle='#f6f0e2';ctx.strokeStyle=owner.color;ctx.lineWidth=.8;
-  ctx.beginPath();ctx.roundRect(badge.x,badge.y,badge.width,badge.height,3);ctx.fill();ctx.stroke();
-  ctx.fillStyle=owner.color;ctx.font='bold 10px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
-  ctx.fillText('P'+getPlayerShortBadge(owner),badge.x+badge.width/2,badge.y+badge.height/2+.5);ctx.restore();
-}
-
-/**
- * 兼容旧版浏览器的圆角矩形辅助函数
- */
-function drawRoundedRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number
-) {
-  if (typeof ctx.roundRect === 'function') {
-    ctx.roundRect(x, y, w, h, r);
-  } else {
-    r = Math.min(r, w / 2, h / 2);
-    ctx.moveTo(x + r, y);
-    ctx.arcTo(x + w, y, x + w, y + h, r);
-    ctx.arcTo(x + w, y + h, x, y + h, r);
-    ctx.arcTo(x, y + h, x, y, r);
-    ctx.arcTo(x, y, x + w, y, r);
-    ctx.closePath();
-  }
-}
-
-/**
- * 警徽星形绘制辅助函数
- */
-function drawStar(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  spikes: number,
-  outerRadius: number,
-  innerRadius: number,
-  fillColor: string
-) {
-  let rot = (Math.PI / 2) * 3;
-  let x = cx;
-  let y = cy;
-  const step = Math.PI / spikes;
-
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - outerRadius);
-  for (let i = 0; i < spikes; i++) {
-    x = cx + Math.cos(rot) * outerRadius;
-    y = cy + Math.sin(rot) * outerRadius;
-    ctx.lineTo(x, y);
-    rot += step;
-
-    x = cx + Math.cos(rot) * innerRadius;
-    y = cy + Math.sin(rot) * innerRadius;
-    ctx.lineTo(x, y);
-    rot += step;
-  }
-  ctx.lineTo(cx, cy - outerRadius);
-  ctx.closePath();
-  ctx.fillStyle = fillColor;
-  ctx.fill();
-}
-
-/**
- * 绘制四个角格（风格二：现代精致微质感立体风，免位图纯矢量绘制）
- */
-function drawCornerTile(
-  ctx: CanvasRenderingContext2D,
-  rect: ReturnType<typeof computeBoardLayout>[0],
-  def: TileDefinition,
-  salary: number = 2_000_000,
-) {
-  const { id, x, y, width: w, height: h, centerX: cx, centerY: cy } = rect;
+function drawOwnershipMark(ctx: CanvasRenderingContext2D, rect: ReturnType<typeof computeBoardLayout>[number], owner: PlayerState, mortgaged: boolean) {
+  const { strip } = getOwnershipMarkLayout(rect);
   ctx.save();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-
-  // 0: 起点 (GO) - 现代微质感红色胶囊 + 烫金薪资（按要求删除“经过/停留奖励”文字）
-  if (id === 0) {
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = '#e2e8f0';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
-
-    // 1. 中央 GO 红色动感胶囊（舒展居中）
-    const capsuleW = Math.min(w * 0.76, 106);
-    const capsuleH = 50;
-    const capsuleX = cx - capsuleW / 2;
-    const capsuleY = cy - 28;
-
-    const goGrad = ctx.createLinearGradient(capsuleX, capsuleY, capsuleX + capsuleW, capsuleY + capsuleH);
-    goGrad.addColorStop(0, '#f43f5e');
-    goGrad.addColorStop(1, '#be123c');
-
-    ctx.save();
-    ctx.shadowColor = 'rgba(190, 18, 60, 0.32)';
-    ctx.shadowBlur = 8;
-    ctx.shadowOffsetY = 3;
-    ctx.beginPath();
-    drawRoundedRect(ctx, capsuleX, capsuleY, capsuleW, capsuleH, 13);
-    ctx.fillStyle = goGrad;
-    ctx.fill();
-    ctx.restore();
-
-    // 顶部微高光反光层
-    ctx.beginPath();
-    drawRoundedRect(ctx, capsuleX + 2, capsuleY + 2, capsuleW - 4, capsuleH * 0.44, 11);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
-    ctx.fill();
-
-    // 现代流线粗箭头（指向左侧顺时针前进方向 ⬅️）
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 3.2;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    const arrowY = capsuleY + capsuleH / 2;
-    const arrowTipX = capsuleX + capsuleW * 0.22;
-    const arrowTailX = capsuleX + capsuleW * 0.38;
-    ctx.beginPath();
-    ctx.moveTo(arrowTailX, arrowY);
-    ctx.lineTo(arrowTipX, arrowY);
-    ctx.moveTo(arrowTipX + 7, arrowY - 6);
-    ctx.lineTo(arrowTipX, arrowY);
-    ctx.lineTo(arrowTipX + 7, arrowY + 6);
-    ctx.stroke();
-
-    // 白字 GO（置于右侧，与左指箭头形成自然前进动势 ⬅️ GO）
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '900 24px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.fillText('GO', capsuleX + capsuleW * 0.66, arrowY + 0.5);
-
-    // 2. 底部薪资浮雕胶囊
-    const pillW = Math.min(w * 0.64, 88);
-    const pillH = 22;
-    const pillX = cx - pillW / 2;
-    const pillY = cy + 32;
-
-    const moneyGrad = ctx.createLinearGradient(pillX, pillY, pillX, pillY + pillH);
-    moneyGrad.addColorStop(0, '#fde047');
-    moneyGrad.addColorStop(1, '#eab308');
-
-    ctx.save();
-    ctx.shadowColor = 'rgba(202, 138, 4, 0.25)';
-    ctx.shadowBlur = 4;
-    ctx.shadowOffsetY = 2;
-    ctx.beginPath();
-    drawRoundedRect(ctx, pillX, pillY, pillW, pillH, 6);
-    ctx.fillStyle = moneyGrad;
-    ctx.fill();
-    ctx.strokeStyle = '#ca8a04';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    ctx.restore();
-
-    ctx.fillStyle = '#713f12';
-    ctx.font = 'bold 12.5px sans-serif';
-    ctx.fillText(`+${formatCurrency(salary)}`, cx, pillY + pillH / 2 + 0.5);
-  }
-  // 10: 监狱 / 探监 (JAIL) - 现代微质感深色立体舱 + 走廊
-  else if (id === 10) {
-    ctx.fillStyle = '#f1f5f9';
-    ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
-
-    // 1. 左上角 88x88 深石板灰立体牢房
-    const cellW = Math.min(w * 0.62, 88);
-    const cellH = Math.min(h * 0.62, 88);
-    const cellX = x + 7;
-    const cellY = y + 7;
-
-    const cellGrad = ctx.createLinearGradient(cellX, cellY, cellX + cellW, cellY + cellH);
-    cellGrad.addColorStop(0, '#1e293b');
-    cellGrad.addColorStop(1, '#0f172a');
-
-    ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.2)';
-    ctx.shadowBlur = 6;
-    ctx.shadowOffsetY = 3;
-    ctx.beginPath();
-    drawRoundedRect(ctx, cellX, cellY, cellW, cellH, 8);
-    ctx.fillStyle = cellGrad;
-    ctx.fill();
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.restore();
-
-    // 4根镀铬金属圆柱栅栏
-    for (let i = 0; i < 4; i++) {
-      const bx = cellX + 16 + i * 18;
-      ctx.beginPath();
-      ctx.moveTo(bx, cellY + 9);
-      ctx.lineTo(bx, cellY + cellH - 9);
-      ctx.strokeStyle = '#94a3b8';
-      ctx.lineWidth = 4;
-      ctx.lineCap = 'round';
-      ctx.stroke();
-
-      // 高光反光细线
-      ctx.beginPath();
-      ctx.moveTo(bx, cellY + 9);
-      ctx.lineTo(bx, cellY + cellH - 9);
-      ctx.strokeStyle = '#f8fafc';
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-    }
-
-    // 警戒红光光晕
-    ctx.save();
-    ctx.shadowColor = '#ef4444';
-    ctx.shadowBlur = 6;
-    ctx.beginPath();
-    ctx.arc(cellX + cellW / 2, cellY + 22, 4.5, 0, Math.PI * 2);
-    ctx.fillStyle = '#ef4444';
-    ctx.fill();
-    ctx.restore();
-
-    // 拘留标签
-    ctx.beginPath();
-    drawRoundedRect(ctx, cellX + cellW / 2 - 21, cellY + 50, 42, 18, 4);
-    ctx.fillStyle = '#ea580c';
-    ctx.fill();
-    ctx.strokeStyle = '#fed7aa';
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 9.5px sans-serif';
-    ctx.fillText('拘 留', cellX + cellW / 2, cellY + 59.5);
-
-    // 2. 外部现代探监通道
-    ctx.fillStyle = '#1e293b';
-    ctx.font = 'bold 12.5px sans-serif';
-    ctx.fillText('探　监', cellX + cellW / 2, y + h - 21);
-
-    ctx.fillStyle = '#64748b';
-    ctx.font = 'bold 8px sans-serif';
-    ctx.fillText('VISITING ZONE', cellX + cellW / 2, y + h - 9);
-
-    // 右侧通道垂直文字
-    ctx.save();
-    ctx.translate(x + w - 18, y + cellH / 2);
-    ctx.rotate(Math.PI / 2);
-    ctx.fillStyle = '#475569';
-    ctx.font = 'bold 9.5px sans-serif';
-    ctx.fillText('安全通行', 0, 0);
-    ctx.restore();
-  }
-  // 20: 免费停车 (FREE PARKING) - 科技蓝立体圆盘 + 顶视跑车
-  else if (id === 20) {
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = '#e2e8f0';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
-
-    // 顶部标题
-    ctx.fillStyle = '#0369a1';
-    ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.fillText('免费停车场', cx, y + 22);
-
-    ctx.fillStyle = '#0284c7';
-    ctx.font = 'bold 8px sans-serif';
-    ctx.fillText('FREE PARKING', cx, y + 33);
-
-    // 中央立体科技蓝圆盘
-    const discY = cy - 2;
-    const discR = 29;
-    const parkGrad = ctx.createLinearGradient(cx - discR, discY - discR, cx + discR, discY + discR);
-    parkGrad.addColorStop(0, '#0ea5e9');
-    parkGrad.addColorStop(1, '#0284c7');
-
-    ctx.save();
-    ctx.shadowColor = 'rgba(2, 132, 199, 0.35)';
-    ctx.shadowBlur = 8;
-    ctx.shadowOffsetY = 3;
-    ctx.beginPath();
-    ctx.arc(cx, discY, discR, 0, Math.PI * 2);
-    ctx.fillStyle = parkGrad;
-    ctx.fill();
-    ctx.restore();
-
-    // 顶视流线跑车矢量造型
-    ctx.beginPath();
-    ctx.moveTo(cx - 7, discY - 18);
-    ctx.bezierCurveTo(cx - 13, discY - 14, cx - 13, discY + 14, cx - 7, discY + 18);
-    ctx.lineTo(cx + 7, discY + 18);
-    ctx.bezierCurveTo(cx + 13, discY + 14, cx + 13, discY - 14, cx + 7, discY - 18);
-    ctx.closePath();
-    ctx.fillStyle = '#ffffff';
-    ctx.fill();
-
-    // 前后挡风玻璃
-    ctx.fillStyle = '#0369a1';
-    ctx.beginPath();
-    ctx.moveTo(cx - 5, discY - 11);
-    ctx.lineTo(cx + 5, discY - 11);
-    ctx.lineTo(cx + 4, discY - 5);
-    ctx.lineTo(cx - 4, discY - 5);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.moveTo(cx - 4, discY + 5);
-    ctx.lineTo(cx + 4, discY + 5);
-    ctx.lineTo(cx + 5, discY + 11);
-    ctx.lineTo(cx - 5, discY + 11);
-    ctx.closePath();
-    ctx.fill();
-
-    // 车顶金色 P 标
-    ctx.beginPath();
-    ctx.arc(cx, discY, 4.5, 0, Math.PI * 2);
-    ctx.fillStyle = '#f59e0b';
-    ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 6.5px sans-serif';
-    ctx.fillText('P', cx, discY + 0.5);
-
-    // 底部状态药丸
-    ctx.beginPath();
-    drawRoundedRect(ctx, cx - 44, y + h - 23, 88, 17, 8.5);
-    ctx.fillStyle = '#e0f2fe';
-    ctx.fill();
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-
-    ctx.fillStyle = '#0369a1';
-    ctx.font = 'bold 8.5px sans-serif';
-    ctx.fillText('休息站 · 零费用', cx, y + h - 14.5);
-  }
-  // 30: 前往监狱 (GO TO JAIL) - 警徽盾牌 + 指引光束
-  else if (id === 30) {
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = '#e2e8f0';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
-
-    // 顶部警告标题
-    ctx.fillStyle = '#b91c1c';
-    ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.fillText('前往监狱', cx, y + 22);
-
-    ctx.fillStyle = '#dc2626';
-    ctx.font = 'bold 8px sans-serif';
-    ctx.fillText('GO TO JAIL', cx, y + 33);
-
-    // 中央警徽盾牌
-    const sx = cx;
-    const sy = cy - 3;
-    ctx.save();
-    ctx.shadowColor = 'rgba(29, 78, 216, 0.35)';
-    ctx.shadowBlur = 8;
-    ctx.shadowOffsetY = 3;
-    ctx.beginPath();
-    ctx.moveTo(sx, sy - 24);
-    ctx.lineTo(sx + 21, sy - 13);
-    ctx.lineTo(sx + 21, sy + 7);
-    ctx.quadraticCurveTo(sx + 21, sy + 21, sx, sy + 27);
-    ctx.quadraticCurveTo(sx - 21, sy + 21, sx - 21, sy + 7);
-    ctx.lineTo(sx - 21, sy - 13);
-    ctx.closePath();
-
-    const badgeGrad = ctx.createLinearGradient(sx - 21, sy - 24, sx + 21, sy + 27);
-    badgeGrad.addColorStop(0, '#3b82f6');
-    badgeGrad.addColorStop(1, '#1d4ed8');
-    ctx.fillStyle = badgeGrad;
-    ctx.fill();
-    ctx.restore();
-
-    // 盾牌中央金星
-    drawStar(ctx, sx, sy - 6, 5, 8, 3.5, '#fbbf24');
-
-    // 红色斜指引箭头
-    ctx.strokeStyle = '#ef4444';
-    ctx.lineWidth = 2.5;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(sx - 7, sy + 9);
-    ctx.lineTo(sx + 7, sy + 9);
-    ctx.moveTo(sx + 2, sy + 4);
-    ctx.lineTo(sx + 7, sy + 9);
-    ctx.lineTo(sx + 2, sy + 14);
-    ctx.stroke();
-
-    // 红色警报灯
-    ctx.beginPath();
-    ctx.arc(sx, sy + 15, 3.5, 0, Math.PI * 2);
-    ctx.fillStyle = '#ef4444';
-    ctx.fill();
-
-    // 底部状态药丸
-    ctx.beginPath();
-    drawRoundedRect(ctx, cx - 44, y + h - 23, 88, 17, 8.5);
-    ctx.fillStyle = '#fee2e2';
-    ctx.fill();
-    ctx.strokeStyle = '#f87171';
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-
-    ctx.fillStyle = '#991b1b';
-    ctx.font = 'bold 8.5px sans-serif';
-    ctx.fillText('立即羁押 · 跳过起点', cx, y + h - 14.5);
-  }
-
-  ctx.restore();
-}
-
-/**
- * 绘制机会格（风格二：现代精致微质感立体风）
- */
-function drawModernChanceTile(
-  ctx: CanvasRenderingContext2D,
-  rect: ReturnType<typeof computeBoardLayout>[0]
-) {
-  const { x, y, width: w, height: h, centerX: cx, centerY: cy } = rect;
-
-  ctx.save();
-  // 卡片底色
-  ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(x, y, w, h);
-
-  // 顶部标题
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#ea580c';
-  ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText('机　会', cx, y + 24);
-
-  ctx.fillStyle = '#f97316';
-  ctx.font = 'bold 7.5px sans-serif';
-  ctx.fillText('CHANCE', cx, y + 35);
-
-  // 中央微质感浮雕圆盘
-  const discY = cy + 5;
-  const discR = 26;
-  const grad = ctx.createLinearGradient(cx - discR, discY - discR, cx + discR, discY + discR);
-  grad.addColorStop(0, '#fb923c');
-  grad.addColorStop(1, '#ea580c');
-
-  ctx.save();
-  ctx.shadowColor = 'rgba(234, 88, 12, 0.35)';
-  ctx.shadowBlur = 8;
-  ctx.shadowOffsetY = 3;
-  ctx.beginPath();
-  ctx.arc(cx, discY, discR, 0, Math.PI * 2);
-  ctx.fillStyle = grad;
-  ctx.fill();
-  ctx.restore();
-
-  // 微反光内环
-  ctx.beginPath();
-  ctx.arc(cx, discY, discR - 3.5, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
-  ctx.lineWidth = 1.2;
-  ctx.stroke();
-
-  // 3D 粗体立体问号
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '900 28px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText('?', cx, discY + 10);
-
-  // 底部副标
-  ctx.fillStyle = '#c2410c';
-  ctx.font = 'bold 8.5px sans-serif';
-  ctx.fillText('抽取机会卡', cx, y + h - 14);
-
-  ctx.restore();
-}
-
-/**
- * 绘制命运格（风格二：现代精致微质感立体风）
- */
-function drawModernDestinyTile(
-  ctx: CanvasRenderingContext2D,
-  rect: ReturnType<typeof computeBoardLayout>[0]
-) {
-  const { x, y, width: w, height: h, centerX: cx, centerY: cy } = rect;
-
-  ctx.save();
-  // 卡片底色
-  ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(x, y, w, h);
-
-  // 顶部标题
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#0284c7';
-  ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText('命　运', cx, y + 24);
-
-  ctx.fillStyle = '#0369a1';
-  ctx.font = 'bold 7.5px sans-serif';
-  ctx.fillText('DESTINY', cx, y + 35);
-
-  // 中央微质感浮雕圆盘
-  const discY = cy + 5;
-  const discR = 26;
-  const grad = ctx.createLinearGradient(cx - discR, discY - discR, cx + discR, discY + discR);
-  grad.addColorStop(0, '#38bdf8');
-  grad.addColorStop(1, '#0284c7');
-
-  ctx.save();
-  ctx.shadowColor = 'rgba(2, 132, 199, 0.35)';
-  ctx.shadowBlur = 8;
-  ctx.shadowOffsetY = 3;
-  ctx.beginPath();
-  ctx.arc(cx, discY, discR, 0, Math.PI * 2);
-  ctx.fillStyle = grad;
-  ctx.fill();
-  ctx.restore();
-
-  // 微反光内环
-  ctx.beginPath();
-  ctx.arc(cx, discY, discR - 3.5, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
-  ctx.lineWidth = 1.2;
-  ctx.stroke();
-
-  // 3D 粗体立体感叹号
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '900 28px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText('!', cx, discY + 10);
-
-  // 底部副标
-  ctx.fillStyle = '#0369a1';
-  ctx.font = 'bold 8.5px sans-serif';
-  ctx.fillText('抽取命运卡', cx, y + h - 14);
-
+  ctx.globalAlpha = mortgaged ? 0.4 : 1;
+  ctx.fillStyle = owner.color;
+  ctx.fillRect(strip.x, strip.y, strip.width, strip.height);
   ctx.restore();
 }
 
@@ -1507,17 +821,14 @@ function updateAndDrawTokens(
 
       if (anim.hopProgress >= 1) {
         soundFx.playHop();
-        anim.hopProgress = 0;
+        anim.hopProgress -= 1;
         anim.currentPos = anim.teleport?anim.targetPos:(anim.currentPos+(anim.direction??1)+40)%40;
         if(anim.stepsRemaining!==undefined)anim.stepsRemaining--;
         if (anim.stepsRemaining===0 || (anim.stepsRemaining===undefined&&anim.currentPos === anim.targetPos)) {
           anim.isMoving = false;
+          anim.hopProgress = 0;
         }
       }
-    } else {
-      anim.currentPos = p.position;
-      anim.targetPos = p.position;
-      anim.hopProgress = 0;
     }
 
     const currentTileId = Math.floor(anim.currentPos);
@@ -1525,11 +836,6 @@ function updateAndDrawTokens(
     list.push(p.id);
     tilePlayersMap.set(currentTileId, list);
   });
-
-  // 动画全部结束时通知父组件 (需求 2)
-  if (!anyMoving && onMovementComplete) {
-    onMovementComplete();
-  }
 
   // 绘制各个玩家的 3D 国际象棋马棋子 (需求 8)
   players.forEach((p) => {
@@ -1547,19 +853,23 @@ function updateAndDrawTokens(
     let drawX: number;
     let drawY: number;
     let jumpOffset = 0;
+    let tokenScale = fromTile.scale;
 
     if (anim.isMoving) {
       const t = anim.hopProgress;
       drawX = fromTile.x + (toTile.x - fromTile.x) * t;
       drawY = fromTile.y + (toTile.y - fromTile.y) * t;
-      const maxJump = 24;
-      jumpOffset = 4 * maxJump * t * (1 - t);
+      const lift = 4 * t * (1 - t);
+      jumpOffset = 24 * lift;
+      tokenScale *= 1 + 0.24 * lift;
     } else {
       drawX = fromTile.x;
       drawY = fromTile.y;
     }
 
     // 绘制 3D 国际象棋马形状 (使用纯数字编号，绝不写“玩”、“电”)
-    drawChessKnightToken(ctx, drawX, drawY, p.color, getPlayerShortBadge(p), jumpOffset,fromTile.scale);
+    drawChessKnightToken(ctx, drawX, drawY, p.color, getPlayerShortBadge(p), jumpOffset, tokenScale);
   });
+
+  if (!anyMoving) onMovementComplete?.();
 }

@@ -32,7 +32,7 @@ export function createModel(kind: ModelKind, color = '#16a34a'): T.Group {
       dot.scale.setScalar(.85);group.add(dot);
     }));
   } else {
-    const hotel=kind==='hotel'; const walls=hotel?material('#b93842'):ivory;
+    const hotel=kind==='hotel'; const walls=paint;
     add(new RoundedBoxGeometry(1.3,hotel?1.9:.95,1.05,2,.05),walls,0,hotel?1:.55);
     if(hotel) add(new RoundedBoxGeometry(.82,.3,.76,2,.04),gold,0,2.1);
     else {
@@ -46,33 +46,152 @@ export function createModel(kind: ModelKind, color = '#16a34a'): T.Group {
   return group;
 }
 
-let renderer: T.WebGLRenderer | null=null;
-let unavailable=false;
-const frames=new Map<string,HTMLCanvasElement>();
-const models=new Map<string,T.Group>();
+let renderer: T.WebGLRenderer | null = null;
+let unavailable = false;
+const frames = new Map<string, HTMLCanvasElement>();
+const models = new Map<string, T.Group>();
+
+let diceScene: T.Scene | null = null;
+let diceCamera: T.OrthographicCamera | null = null;
+let diceModel: T.Group | null = null;
+let diceFace: T.Group | null = null;
+let dicePivot: T.Group | null = null;
+
+const rotations: Record<number, [number, number, number]> = {
+  1: [0, 0, 0],
+  6: [Math.PI, 0, 0],
+  2: [-Math.PI / 2, 0, 0],
+  5: [Math.PI / 2, 0, 0],
+  3: [0, 0, Math.PI / 2],
+  4: [0, 0, -Math.PI / 2]
+};
+
+function ensureDiceScene() {
+  if (diceScene) return;
+  diceScene = new T.Scene();
+  diceCamera = new T.OrthographicCamera(-1.6, 1.6, 1.6, -1.6, 0.1, 50);
+  diceCamera.position.set(3, 4.5, 7);
+  diceCamera.lookAt(0, 0.8, 0);
+
+  const hemi = new T.HemisphereLight('#fff5e0', '#526477', 2);
+  diceScene.add(hemi);
+
+  const light = new T.DirectionalLight('#fff1d4', 3);
+  light.position.set(-3, 6, 4);
+  light.castShadow = true;
+  light.shadow.mapSize.set(256, 256);
+  diceScene.add(light);
+
+  diceModel = createModel('dice', '#f4ecdc');
+  diceModel.position.set(0, -0.8, 0);
+
+  diceFace = new T.Group();
+  diceFace.add(diceModel);
+
+  dicePivot = new T.Group();
+  dicePivot.position.set(0, 0.8, 0);
+  dicePivot.add(diceFace);
+  diceScene.add(dicePivot);
+
+
+}
+
+function renderDice(value: number, angle = 0, alternate = false): HTMLCanvasElement | null {
+  const key = `dice:#f4ecdc:${value}:${angle.toFixed(2)}:${alternate}`;
+  if (angle === 0 && frames.has(key)) return frames.get(key)!;
+  if (unavailable || typeof document === 'undefined') return null;
+  try {
+    if (!renderer) {
+      renderer = new T.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
+      renderer.setSize(160, 160);
+      renderer.setPixelRatio(1);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = T.PCFShadowMap;
+    }
+    ensureDiceScene();
+    if (!diceScene || !diceCamera || !diceFace || !dicePivot) return null;
+
+    if (angle === 0) {
+      dicePivot.position.set(0, 0.8, 0);
+      dicePivot.rotation.set(0, 0, 0);
+      diceFace.rotation.set(...(rotations[value] ?? rotations[1]));
+    } else {
+      const rx = angle * 1.1;
+      const ry = angle * (alternate ? -1.4 : 1.4);
+      const rz = angle * (alternate ? 0.7 : -0.7);
+      dicePivot.position.set(0, 0.8 + Math.abs(Math.sin(angle * 1.8)) * 0.1, 0);
+      dicePivot.rotation.set(rx, ry, rz);
+      diceFace.rotation.set(...(rotations[value] ?? rotations[1]));
+    }
+
+    renderer.render(diceScene, diceCamera);
+
+    if (angle === 0) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 160;
+      canvas.height = 160;
+      canvas.getContext('2d')?.drawImage(renderer.domElement, 0, 0);
+      frames.set(key, canvas);
+      return canvas;
+    }
+    return renderer.domElement;
+  } catch {
+    unavailable = true;
+    return null;
+  }
+}
+
 /** One shared WebGL context. Static meshes are cached; moving dice are rendered
  * live and composited into the existing crisp board/HUD canvas layers. */
-export function modelFrame(kind: ModelKind,color: string,value=1,angle=0): HTMLCanvasElement | null {
-  const key=`${kind}:${color}:${value}:${angle.toFixed(2)}`;
-  if(angle===0 && frames.has(key)) return frames.get(key)!;
-  if(unavailable || typeof document==='undefined')return null;
+export function modelFrame(kind: ModelKind, color: string, value = 1, angle = 0, alternate = false): HTMLCanvasElement | null {
+  if (kind === 'dice') return renderDice(value, angle, alternate);
+  const key = `${kind}:${color}:${value}:${angle.toFixed(2)}`;
+  if (frames.has(key)) return frames.get(key)!;
+  if (unavailable || typeof document === 'undefined') return null;
   try {
-    if(!renderer) {renderer=new T.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true});renderer.setSize(160,160);renderer.setPixelRatio(1);renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;}
-    const scene=new T.Scene(); const camera=new T.OrthographicCamera(-1.8,1.8,kind==='dice'?1.8:2.5,kind==='dice'?-1.8:-1.1,.1,50);camera.position.set(3,4.5,7);camera.lookAt(0,.8,0);
-    scene.add(new T.HemisphereLight('#fff5e0','#526477',2));const light=new T.DirectionalLight('#fff1d4',3);light.position.set(-3,6,4);light.castShadow=true;light.shadow.mapSize.set(256,256);scene.add(light);
-    const modelKey=`${kind}:${color}`;let model=models.get(modelKey);if(!model){model=createModel(kind,color);models.set(modelKey,model);}
-    model.rotation.set(0,0,0);model.position.set(0,0,0);
-    if(kind==='dice') {
-      const rotations:Record<number,[number,number,number]>={1:[0,0,0],6:[Math.PI,0,0],2:[-Math.PI/2,0,0],5:[Math.PI/2,0,0],3:[0,0,Math.PI/2],4:[0,0,-Math.PI/2]};
-      const face=new T.Group();model.position.y=-.8;face.add(model);face.rotation.set(...(rotations[value]??rotations[1]));
-      // Rotate around the cube's center, keeping the result face readable.
-      const pivot=new T.Group();pivot.add(face);pivot.position.y=.8;pivot.rotation.set(angle*.7,angle,angle*.35);scene.add(pivot);
-    } else scene.add(model);
-    const plane=new T.Mesh(new T.PlaneGeometry(8,8),new T.ShadowMaterial({opacity:.2}));plane.rotation.x=-Math.PI/2;plane.receiveShadow=true;plane.position.y=-.05;scene.add(plane);
-    renderer.render(scene,camera);
-    const canvas=document.createElement('canvas');canvas.width=160;canvas.height=160;canvas.getContext('2d')?.drawImage(renderer.domElement,0,0);
-    plane.geometry.dispose();(plane.material as T.Material).dispose();light.dispose();
-    if(angle===0)frames.set(key,canvas);
+    if (!renderer) {
+      renderer = new T.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
+      renderer.setSize(160, 160);
+      renderer.setPixelRatio(1);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = T.PCFShadowMap;
+    }
+    const scene = new T.Scene();
+    const camera = new T.OrthographicCamera(-1.8, 1.8, 2.5, -1.1, 0.1, 50);
+    camera.position.set(3, 4.5, 7);
+    camera.lookAt(0, 0.8, 0);
+    scene.add(new T.HemisphereLight('#fff5e0', '#526477', 2));
+    const light = new T.DirectionalLight('#fff1d4', 3);
+    light.position.set(-3, 6, 4);
+    light.castShadow = true;
+    light.shadow.mapSize.set(256, 256);
+    scene.add(light);
+    const modelKey = `${kind}:${color}`;
+    let model = models.get(modelKey);
+    if (!model) {
+      model = createModel(kind, color);
+      models.set(modelKey, model);
+    }
+    model.rotation.set(0, 0, 0);
+    model.position.set(0, 0, 0);
+    scene.add(model);
+    const plane = new T.Mesh(new T.PlaneGeometry(8, 8), new T.ShadowMaterial({ opacity: 0.2 }));
+    plane.rotation.x = -Math.PI / 2;
+    plane.receiveShadow = true;
+    plane.position.y = -0.05;
+    scene.add(plane);
+    renderer.render(scene, camera);
+    const canvas = document.createElement('canvas');
+    canvas.width = 160;
+    canvas.height = 160;
+    canvas.getContext('2d')?.drawImage(renderer.domElement, 0, 0);
+    plane.geometry.dispose();
+    (plane.material as T.Material).dispose();
+    light.dispose();
+    frames.set(key, canvas);
     return canvas;
-  } catch {unavailable=true;return null;}
+  } catch {
+    unavailable = true;
+    return null;
+  }
 }

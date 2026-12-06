@@ -80,10 +80,10 @@ assert.equal(insolvent.getPlayer('p2')!.isBankrupt, true);
 
 const popup = formatPopupEvent({ seq: 1, timestamp: 0, type: 'HOUSE_BUILT', message: '',
   data: { playerId: 'p1', ownerId: 'p2', teammateLanding: true, tileId: 1, cost: 0, houses: 1 } }, engine.getAllPlayers());
-assert.match(popup, /P1 为队友 P2.*建筑\+1/);
+assert.equal(popup, '【玩家1】马尔代夫建筑+1');
 assert.ok(popup.length < 40);
 assert.equal(formatPopupEvent({ seq: 2, timestamp: 0, type: 'PROPERTY_PASSED',
-  message: '', playerId: 'p1', data: { tileId: 32 } }, engine.getAllPlayers()), 'P1放弃购买香港');
+  message: '', playerId: 'p1', data: { tileId: 32 } }, engine.getAllPlayers()), '【玩家1】放弃购买香港');
 console.log('✅ Global thinking clock: budgets, pause/resume, human/AI, auction, trade, debt recovery and bankruptcy');
 
 // An ordinary timeout cannot spend or mortgage assets. Mandatory rescue stops
@@ -106,15 +106,15 @@ console.log('✅ Global thinking clock: budgets, pause/resume, human/AI, auction
 assert.equal(formatEventLogMessage({ seq: 1, timestamp: 0, type: 'HOUSE_SOLD',
   message: '玩家1 回收资金 5000，现有现金 5000。现存房屋：0。',
   data: { refund: 5000, cash: 5000, remainingHouses: 0 } }),
-  '玩家1 回收资金 $0.5，现有现金 $0.5。现存房屋：0。');
+  '玩家1 回收资金 1，现有现金 1。现存房屋：0。');
 assert.equal(formatEventLogMessage({ seq: 2, timestamp: 0, type: 'RENT_PAID',
-  message: '支付租金 $1,000,000', data: { rent: 1000000 } }), '支付租金 $100');
+  message: '支付租金 $1,000,000', data: { rent: 1000000 } }), '支付租金 100');
 assert.equal(formatEventLogMessage({ seq: 3, timestamp: 0, type: 'TURN_START',
   message: '轮到玩家【玩家 1 (人类)】行动，对手【电脑 2 (AI)】' }),
-  '轮到P1（人类）行动，对手P2（AI）');
+  '轮到玩家【P1】行动，对手【P2】');
 const renamed = createGame();
 renamed.getPlayer('p1')!.name = '任意昵称';
 renamed.getPlayer('p2')!.isAI = true;
 assert.equal(formatEventLogMessage({ seq: 4, timestamp: 0, type: 'RENT_PAID',
   message: '【任意昵称】向【玩家2】支付租金 5000', data: { rent: 5000 } }, renamed.getAllPlayers()),
-  'P1（人类）向P2（AI）支付租金 $0.5');
+  '【任意昵称】向【玩家2】支付租金 1');

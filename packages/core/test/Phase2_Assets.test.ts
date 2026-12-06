@@ -128,8 +128,8 @@ runTest('严格遵守均匀建造原则 (Even Building) 与升级地标大厦', 
   // 9. 校验地标大厦租金试算
   const rentCalc = engine.calculateRent(6);
   const tile6Def = getTile(6);
-  assert.strictEqual(rentCalc.finalRent, tile6Def.rentTiers![5]);
-  assert.strictEqual(rentCalc.multiplierReason, '地标大厦阶梯租金');
+  assert.strictEqual(rentCalc.finalRent, tile6Def.rentTiers![5] * 2);
+  assert.strictEqual(rentCalc.multiplierReason, '地标大厦阶梯租金（同色组全套集齐，租金翻倍）');
 });
 
 // ========================================================
@@ -384,7 +384,7 @@ runTest('现金不足但总清算资产充足时进入债务清算阶段，通�
   engine.rollDice();
   assert.strictEqual(p1.position, 3);
 
-  // 此时 p1 现金(20万) < 租金(60万)，但变现潜力(120万)充足 -> 进入 BANKRUPTCY_CLEARING！
+  // 成套两房租金翻倍至120万，变现潜力恰好足够。
   assert.strictEqual(engine.getTurnPhase(), 'BANKRUPTCY_CLEARING');
   assert.strictEqual(p1.isBankrupt, false);
 
@@ -392,7 +392,7 @@ runTest('现金不足但总清算资产充足时进入债务清算阶段，通�
   assert.ok(debt);
   assert.strictEqual(debt.debtorId, 'p1');
   assert.strictEqual(debt.creditorId, 'p2');
-  assert.strictEqual(debt.amount, 600_000);
+  assert.strictEqual(debt.amount, 1_200_000);
 
   // 尝试在现金不足时强行结清债务 -> 被拒绝
   const earlyResolve = engine.resolveDebt();
@@ -412,11 +412,11 @@ runTest('现金不足但总清算资产充足时进入债务清算阶段，通�
   assert.strictEqual(engine.getTurnPhase(), 'ACTIONS_ALLOWED');
   assert.strictEqual(engine.getDebtState(), null);
   assert.strictEqual(p1.isBankrupt, false);
-  assert.strictEqual(p1.cash, 600_000); // 120万 - 60万
-  assert.strictEqual(p2.cash, p2CashBefore + 600_000); // p2 成功收到 60 万租金
+  assert.strictEqual(p1.cash, 0);
+  assert.strictEqual(p2.cash, p2CashBefore + 1_200_000);
 });
 
-runTest('彻底资不抵债宣告破产，所有资产全部过户移交给债权人', () => {
+runTest('彻底资不抵债宣告破产，地产归公而非移交债权人', () => {
   const engine = new MonopolyEngine([
     { id: 'p1', name: '阿尔法' },
     { id: 'p2', name: '贝塔' },
@@ -448,9 +448,9 @@ runTest('彻底资不抵债宣告破产，所有资产全部过户移交给债�
   assert.strictEqual(p1.bankruptTo, 'p2');
   assert.strictEqual(p1.properties.length, 0);
 
-  // p1 的地块 1 自动移交给 p2
-  assert.strictEqual(engine.getTileRuntime(1).ownerId, 'p2');
-  assert.strictEqual(p2.properties.includes(1), true);
+  // p1 的地块 1 归公，可供后续重新购买
+  assert.strictEqual(engine.getTileRuntime(1).ownerId, null);
+  assert.strictEqual(p2.properties.includes(1), false);
 
   // 仅剩 p2 一人存活，直接决出大富翁胜利！
   assert.strictEqual(engine.isGameOver(), true);

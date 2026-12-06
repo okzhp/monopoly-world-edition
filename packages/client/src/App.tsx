@@ -1,4 +1,4 @@
-import {EventPresentationQueue,type VisualMovement} from './animations/EventPresentationQueue.js';
+import {EventPresentationQueue,type PresentationFrame,type VisualMovement} from './animations/EventPresentationQueue.js';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   MonopolyEngine,
@@ -8,17 +8,17 @@ import {
   PlayerState,
   getTile,
   calculateMortgageValue,
-  CardDeckType,
 } from '@monopoly/core';
 import { BoardCanvas } from './components/BoardCanvas.js';
 import { FullscreenOverlay } from './components/FullscreenOverlay.js';
 import { useGameFullscreen } from './utils/gameFullscreen.js';
 import { BgmAudio, BgmControls } from './components/BgmControls.js';
 import { useBgm } from './utils/bgm.js';
-import { DEFAULT_BGM_ID, isBgmId, type BgmId } from '@monopoly/protocol';
-import { LandscapeGuard } from './components/LandscapeGuard.js';
-import { MOBILE_ADAPTATION_ENABLED } from './utils/presentation.js';
-import { DiceView } from './components/DiceView.js';
+import { DEFAULT_BGM_ID, DICE_ROLL_DURATION_MS, isBgmId, type BgmId, type GameFrame } from '@monopoly/protocol';
+import { GameStage } from './components/GameStage.js';
+import { useGameViewport } from './utils/gameViewport.js';
+import { DiceView, JailActions } from './components/DiceView.js';
+import { BoardCenterInfo } from './components/BoardCenterInfo.js';
 import { PlayerCard } from './components/PlayerCard.js';
 import { BuyDecisionModal } from './components/BuyDecisionModal.js';
 import { AuctionModal } from './components/AuctionModal.js';
@@ -26,16 +26,18 @@ import { DebtActions } from './components/DebtActions.js';
 import { PropertyModal } from './components/PropertyModal.js';
 import { MortgageConfirmModal } from './components/MortgageConfirmModal.js';
 import { TradeModal } from './components/TradeModal.js';
-import { CardsModal } from './components/CardsModal.js';
+import { ManagedControls } from './components/ManagedControls.js';
+import { RentTransferAnimation } from './components/RentTransferAnimation.js';
+import { SurrenderButton } from './components/SurrenderButton.js';
+import { playerLogLabel } from '@monopoly/protocol';
 import { GameHeader } from './components/GameHeader.js';
 import { EventLog } from './components/EventLog.js';
 import { GameSetupModal } from './components/GameSetupModal.js';
 import { GameOverModal } from './components/GameOverModal.js';
 import { LocalAIAgent } from './ai/LocalAI.js';
-import { PlayerSetupConfig, GameSpeed } from './types/client.js';
+import { PlayerSetupConfig } from './types/client.js';
 import { soundFx } from './utils/audio.js';
-import { formatCurrency, getPlayerShortBadge } from './utils/boardLayout.js';
-import { formatPopupEvent, getPopupDuration } from './utils/actionLog.js';
+import { formatCurrency } from './utils/boardLayout.js';
 import { ThinkingClock, getDecisionContext } from './utils/turnTimeout.js';
 
 const INITIAL_PLAYERS: PlayerSetupConfig[] = [
@@ -44,6 +46,7 @@ const INITIAL_PLAYERS: PlayerSetupConfig[] = [
 ];
 
 export const App: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
+  const viewport = useGameViewport();
   const fullscreen = useGameFullscreen();
   const [bgmId, setBgmId] = useState<BgmId>(() => {
     try { const saved = localStorage.getItem('world-tour-local-bgm'); return isBgmId(saved) ? saved : DEFAULT_BGM_ID; } catch { return DEFAULT_BGM_ID; }
@@ -65,50 +68,29 @@ export const App: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
   const [snapshot, setSnapshot] = useState<GameStateSnapshot>(() => engine.getSnapshot());
   const [events, setEvents] = useState<GameEvent[]>(() => [...engine.getEventHistory()]);
   const [selectedTileId, setSelectedTileId] = useState<number | null>(null);
-  const [highlightOwnerId,setHighlightOwnerId]=useState<string|null>(null);
   const [interactionMode, setInteractionMode] = useState<'MORTGAGE' | 'UNMORTGAGE' | null>(null);
   const [confirmMortgage, setConfirmMortgage] = useState<{
     tileId: number;
     mode: 'MORTGAGE' | 'UNMORTGAGE';
   } | null>(null);
-  const [mobilePlayer, setMobilePlayer] = useState<string | null>(null);
   const [showLogs, setShowLogs] = useState<boolean>(false);
   const [showSetup, setShowSetup] = useState<boolean>(false);
   const [showTradeModal, setShowTradeModal] = useState<boolean>(false);
   const [tradeTargetPlayerId, setTradeTargetPlayerId] = useState<string | undefined>(undefined);
   const [tradeHandoffPlayerId, setTradeHandoffPlayerId] = useState<string | null>(null);
   const [viewingTradePlayerId, setViewingTradePlayerId] = useState<string | null>(null);
-  const [speed, setSpeed] = useState<GameSpeed>(1.0);
   const [toast, setToast] = useState<{ message: string; type: 'error' | 'info' | 'success' } | null>(null);
-
-  // Notices share their reading duration with the ordered presentation queue.
-  const [actionPopup, setActionPopup] = useState<{ icon: string; text: string; key: number; durationMs: number } | null>(null);
-  const actionPopupTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const actionPopupKeyRef = useRef(0);
 
   // 需求 2：玩家棋子移动中状态守卫 (移动动画结束后方可展示购买弹窗)
   const [isTokenMoving, setIsTokenMoving] = useState<boolean>(false);
   const isTokenMovingRef = useRef<boolean>(false);
   const presentationRef=useRef<EventPresentationQueue|null>(null);
+  const rollFramesRef = useRef<GameFrame[] | null>(null);
   const [visualMovement,setVisualMovement]=useState<VisualMovement|null>(null);
+  const [noticeFrame, setNoticeFrame] = useState<PresentationFrame | null>(null);
   useEffect(() => {
     isTokenMovingRef.current = isTokenMoving;
   }, [isTokenMoving]);
-
-  // 棋子移动过程中的落点结算事件暂存
-  const pendingLandingEventRef = useRef<{ icon: string; text: string } | null>(null);
-
-  const triggerActionPopup = useCallback((icon: string, text: string, managed=false, durationMs=getPopupDuration(text)) => {
-    if (actionPopupTimerRef.current) {
-      clearTimeout(actionPopupTimerRef.current);
-      actionPopupTimerRef.current = null;
-    }
-    setActionPopup({ icon, text, durationMs, key: ++actionPopupKeyRef.current });
-    if(managed)return;
-    actionPopupTimerRef.current = setTimeout(() => {
-      setActionPopup(null);
-    }, durationMs);
-  }, []);
 
   const showToast = useCallback((message: string, type: 'error' | 'info' | 'success' = 'error') => {
     setToast({ message, type });
@@ -118,13 +100,13 @@ export const App: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
   }, []);
 
   const [isDiceRolling, setIsDiceRolling] = useState(false);
+  const [manualDiceRoll, setManualDiceRoll] = useState(false);
   const isDiceRollingRef = useRef(false);
   const diceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [countdown, setCountdown] = useState<{ actorId: string; seconds: number } | null>(null);
   const [isGamePaused, setIsGamePaused] = useState(false);
   const bgm = useBgm(bgmId, true, isGamePaused);
-  const [portraitGuard,setPortraitGuard]=useState(false);
-  const [cardModalDeck, setCardModalDeck] = useState<CardDeckType | null>(null);
+  const portraitGuard = viewport.mobile && viewport.portrait;
   const pauseClockRef = useRef(false);
   pauseClockRef.current = showSetup || isGamePaused || portraitGuard;
   const aiTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -138,90 +120,73 @@ export const App: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
     if(!presentationRef.current?.busy){setSnapshot(engine.getSnapshot());setEvents([...engine.getEventHistory()]);}
   }, [engine]);
 
-  // 行动日志弹窗图标映射
-  const getEventIcon = (type: GameEvent['type']) => {
-    switch (type) {
-      case 'DICE_ROLLED': return '🎲';
-      case 'PROPERTY_BOUGHT': return '🏷️';
-      case 'PROPERTY_PASSED': return '⏭️';
-      case 'RENT_PAID': return '💸';
-      case 'TAX_PAID': return '🧾';
-      case 'HOUSE_BUILT': return '🏠';
-      case 'HOUSE_SOLD': return '🏚️';
-      case 'PROPERTY_MORTGAGED': return '🏦';
-      case 'PROPERTY_UNMORTGAGED': return '🔓';
-      case 'PASS_GO': return '💰';
-      case 'FREE_PARKING_COLLECTED': return '🏆';
-      case 'SENT_TO_JAIL': return '🚨';
-      case 'OUT_OF_JAIL': return '🗝️';
-      case 'CARD_DRAWN': return '🎴';
-      case 'AUCTION_BID': return '🏷️';
-      case 'AUCTION_CONCLUDED': return '🔨';
-      case 'TRADE_ACCEPTED': return '🤝';
-      case 'TRADE_REJECTED': return '❌';
-      case 'BANKRUPT': return '💥';
-      default: return '📢';
-    }
-  };
-
   useEffect(() => {
     const queue=new EventPresentationQueue(engine.getSnapshot(),{
       paused:()=>pauseClockRef.current,
       busy:value=>{isTokenMovingRef.current=value;setIsTokenMoving(value);},
-      idle:()=>{setVisualMovement(null);setActionPopup(null);setSnapshot(engine.getSnapshot());},
+      idle:()=>{setVisualMovement(null);setNoticeFrame(null);setSnapshot(engine.getSnapshot());},
       frame:frame=>{
         const ev=frame.event;
         setSnapshot(frame.snapshot);setVisualMovement(frame.movement??null);
+        setNoticeFrame(frame.notice || frame.rentTransfer ? frame : null);
         setEvents(previous=>previous.some(e=>e.seq===ev.seq)?previous:[...previous,ev]);
-        if(frame.notice)triggerActionPopup(getEventIcon(ev.type),formatPopupEvent(ev,frame.snapshot.players),true,frame.durationMs);
-        else setActionPopup(null);
         if(ev.type==='HOUSE_BUILT')soundFx.playBuild();
         else if(ev.type==='CARD_DRAWN')soundFx.playPaper();
         else if(ev.type==='PROPERTY_BOUGHT')soundFx.playBuy();
-        else if(['RENT_PAID','PASS_GO','FREE_PARKING_COLLECTED','TRADE_ACCEPTED'].includes(ev.type))soundFx.playCash();
-        else if(ev.type==='SENT_TO_JAIL'&&frame.notice)soundFx.playJail();
+        else if(frame.rentTransfer || ['PASS_GO','FREE_PARKING_COLLECTED','TRADE_ACCEPTED'].includes(ev.type))soundFx.playCash();
+        else if(ev.type==='SENT_TO_JAIL')soundFx.playJail();
       }
     });
     presentationRef.current=queue;
     const unsub=engine.on(ev=>{
       const valid=['DICE_ROLLED','PROPERTY_PASSED','HOUSE_BUILT','HOUSE_SOLD','PROPERTY_MORTGAGED','PROPERTY_UNMORTGAGED','OUT_OF_JAIL','AUCTION_BID','AUCTION_PASS','TRADE_PROPOSED','TRADE_ACCEPTED','TRADE_REJECTED','TRADE_COUNTERED','TRADE_CANCELLED','DEBT_RESOLVED'];
       if(valid.includes(ev.type)||(ev.type==='PROPERTY_BOUGHT'&&ev.data?.success===true))clockActivityRef.current++;
-      queue.enqueue(ev,engine.getSnapshot());
+      const snapshot = engine.getSnapshot();
+      if (rollFramesRef.current) rollFramesRef.current.push({ event: ev, snapshot });
+      else queue.enqueue(ev, snapshot);
     });
     return ()=>{unsub();queue.dispose();if(presentationRef.current===queue)presentationRef.current=null;};
-  },[engine,triggerActionPopup]);
+  },[engine]);
   const handleMovementComplete=useCallback(()=>{
     if(visualMovement)presentationRef.current?.completeMovement(visualMovement.id);
   },[visualMovement]);
 
   // Human, AI and timeout rolls share one animation and one engine commit.
-  const beginDiceRoll = useCallback(() => {
+  const beginDiceRoll = useCallback((manual = false) => {
     if (isDiceRollingRef.current || isTokenMovingRef.current || engine.isGameOver()) return;
     // The doubles button finishes the bonus-roll transition and rolls in one click.
     if (engine.getTurnPhase() === 'ACTIONS_ALLOWED' && engine.getSnapshot().mustRollAgain) engine.endTurn();
     if (engine.getTurnPhase() !== 'TURN_START') return;
     isDiceRollingRef.current = true;
+    setManualDiceRoll(manual && !engine.getCurrentPlayer().isAI && !managedPlayerIdsRef.current.has(engine.getCurrentPlayer().id));
     setIsDiceRolling(true);
     soundFx.playDiceRoll();
-    let remaining = 700, previous = Date.now();
+    let remaining = DICE_ROLL_DURATION_MS, previous = Date.now();
     const finishRoll = () => {
       const now = Date.now();
       if (!pauseClockRef.current) remaining -= now - previous;
       previous = now;
       if (remaining > 0) { diceTimerRef.current = setTimeout(finishRoll, Math.min(50, remaining)); return; }
-      try { engine.rollDice(); syncSnapshot(); }
+      const frames: GameFrame[] = [];
+      rollFramesRef.current = frames;
+      try { engine.rollDice(); }
       catch (error) { showToast(error instanceof Error ? error.message : '掷骰失败'); }
-      finally { isDiceRollingRef.current = false; setIsDiceRolling(false); }
+      finally {
+        rollFramesRef.current = null;
+        presentationRef.current?.enqueueBatch(frames);
+        syncSnapshot();
+        isDiceRollingRef.current = false;
+        setIsDiceRolling(false);
+      }
     };
     diceTimerRef.current = setTimeout(finishRoll, 50);
   }, [engine, syncSnapshot, showToast]);
 
   const executeAutomaticStep = useCallback(() => {
+    if (pauseClockRef.current || isDiceRollingRef.current || isTokenMovingRef.current || presentationRef.current?.busy) return;
     const context = getDecisionContext(engine);
     if (!context || !managedPlayerIdsRef.current.has(context.actorId)) return;
-    const player = engine.getCurrentPlayer();
-    const jailAction = player.inJail && (player.getOutOfJailCards > 0 ||
-      (player.jailTurns >= 2 && player.cash >= engine.config.bailCost));
+    const jailAction = LocalAIAgent.getJailReleaseAction(engine);
     if (context.kind === 'TURN' && engine.getTurnPhase() === 'TURN_START' && !jailAction) beginDiceRoll();
     else LocalAIAgent.executeStep(engine, managedPlayerIdsRef.current);
     syncSnapshot();
@@ -229,14 +194,11 @@ export const App: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
 
   useEffect(() => () => {
     if (diceTimerRef.current) clearTimeout(diceTimerRef.current);
-    if (actionPopupTimerRef.current) clearTimeout(actionPopupTimerRef.current);
   }, [engine]);
 
   // Successful actions restart the active decision's thinking time.
   useEffect(() => {
     const clock = new ThinkingClock();
-    let notifiedTurnKey: string | null = null;
-    const notifiedActors = new Set<string>();
     let activity = clockActivityRef.current;
     const tick = () => {
       const context = getDecisionContext(engine);
@@ -265,20 +227,12 @@ export const App: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
         setViewingTradePlayerId(null);
         setTradeHandoffPlayerId(null);
         executeAutomaticStep();
-        if (notifiedTurnKey !== context.turnKey) {
-          notifiedTurnKey = context.turnKey;
-          notifiedActors.clear();
-        }
-        if (!notifiedActors.has(context.actorId)) {
-          notifiedActors.add(context.actorId);
-          triggerActionPopup('⏱️', `P${getPlayerShortBadge(engine.getPlayer(context.actorId)!)} 超时，已托管`);
-        }
       }
     };
     tick();
     const timer = setInterval(tick, 100);
     return () => clearInterval(timer);
-  }, [engine, executeAutomaticStep, syncSnapshot, triggerActionPopup]);
+  }, [engine, executeAutomaticStep, syncSnapshot]);
 
   // AI 驱动主循环
   useEffect(() => {
@@ -293,7 +247,7 @@ export const App: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
     const decision = getDecisionContext(engine);
     const shouldRunManaged = !!decision && managedPlayerIds.has(decision.actorId);
     if (shouldRunManaged) {
-      const delay = speed === 0.3 ? 80 : Math.round(750 / speed);
+      const delay = 750;
       aiTimerRef.current = setTimeout(() => {
         executeAutomaticStep();
       }, delay);
@@ -304,7 +258,7 @@ export const App: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
         clearTimeout(aiTimerRef.current);
       }
     };
-  }, [snapshot, engine, speed, isTokenMoving, isDiceRolling, showSetup, isGamePaused, portraitGuard, executeAutomaticStep, managedPlayerIds]);
+  }, [snapshot, engine, isTokenMoving, isDiceRolling, showSetup, isGamePaused, portraitGuard, executeAutomaticStep, managedPlayerIds]);
 
   // 监听待响应的交易提议（若接收方为人类，触发热座交接）
   useEffect(() => {
@@ -321,7 +275,7 @@ export const App: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
   }, [snapshot.activeTrade, snapshot.players, viewingTradePlayerId, tradeHandoffPlayerId, showTradeModal, managedPlayerIds]);
 
   // 操作处理函数
-  const handleRollDice = beginDiceRoll;
+  const handleRollDice = () => beginDiceRoll(true);
 
   const handlePayBail = () => {
     const success = engine.payBail();
@@ -381,6 +335,7 @@ export const App: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
   const handleSellHouse = (tileId: number) => {
     const res = engine.sellHouse(tileId);
     if (res.success) {
+      settleFundedDebts();
       soundFx.playCash();
     } else {
       showToast(res.message, 'error');
@@ -391,6 +346,7 @@ export const App: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
   const handleMortgage = (tileId: number) => {
     const res = engine.mortgageProperty(tileId);
     if (res.success) {
+      settleFundedDebts();
       soundFx.playCash();
     } else {
       showToast(res.message, 'error');
@@ -408,15 +364,12 @@ export const App: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
     syncSnapshot();
   };
 
-  const handleResolveDebt = () => {
-    const res = engine.resolveDebt();
-    if (res.success) {
-      soundFx.playCash();
-      showToast('债务清偿完毕！', 'success');
-    } else {
-      showToast(res.message, 'error');
+  const settleFundedDebts = () => {
+    let pendingDebt = engine.getDebtState();
+    while (pendingDebt && engine.getPlayer(pendingDebt.debtorId)!.cash >= pendingDebt.amount) {
+      if (!engine.resolveDebt().success) break;
+      pendingDebt = engine.getDebtState();
     }
-    syncSnapshot();
   };
 
   const handleBankrupt = () => {
@@ -558,7 +511,6 @@ export const App: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
     isDiceRollingRef.current = false;
     setIsDiceRolling(false);
     setIsGamePaused(false);
-    setCardModalDeck(null);
     setCountdown(null);
     managedPlayerIdsRef.current = new Set(newEngine.getAllPlayers().filter(p => p.isAI).map(p => p.id));
     setManagedPlayerIds(new Set(managedPlayerIdsRef.current));
@@ -576,9 +528,7 @@ export const App: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
     setViewingTradePlayerId(null);
     isTokenMovingRef.current = false;
     setIsTokenMoving(false);
-    pendingLandingEventRef.current = null;
-    if (actionPopupTimerRef.current) clearTimeout(actionPopupTimerRef.current);
-    setActionPopup(null);
+    setNoticeFrame(null);
     setToast(null);
     setShowSetup(false);
   };
@@ -589,13 +539,17 @@ export const App: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
     const key=(event:KeyboardEvent)=>{
       if(event.code!=='Space'||event.repeat||(event.target as HTMLElement)?.closest('input,select,textarea,button,[role="dialog"]'))return;
       if(!isHumanTurn||isGamePaused||portraitGuard||showSetup||isDiceRolling||isTokenMoving)return;
-      if(snapshot.turnPhase==='TURN_START'||(snapshot.turnPhase==='ACTIONS_ALLOWED'&&snapshot.mustRollAgain)){event.preventDefault();beginDiceRoll();}
-      else if(snapshot.turnPhase==='ACTIONS_ALLOWED'){event.preventDefault();handleEndTurn();}
+      if(snapshot.turnPhase==='ACTIONS_ALLOWED'&&!snapshot.mustRollAgain){event.preventDefault();handleEndTurn();}
     };window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);
   },[snapshot,isHumanTurn,isGamePaused,portraitGuard,showSetup,isDiceRolling,isTokenMoving,beginDiceRoll]);
   const debt = snapshot.turnPhase === 'BANKRUPTCY_CLEARING' ? snapshot.pendingDebt : null;
   const operatingPlayer = debt ? snapshot.players.find(p => p.id === debt.debtorId)! : currentPlayer;
   const canOperate = !managedPlayerIds.has(operatingPlayer.id);
+
+  useEffect(() => {
+    setConfirmMortgage(null);
+    setInteractionMode(debt && canOperate ? 'MORTGAGE' : null);
+  }, [debt?.debtorId, canOperate]);
 
   useEffect(() => {
     const decision = getDecisionContext(engine);
@@ -630,9 +584,9 @@ export const App: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
 
   const handleTileClick = (tileId: number) => {
     if (interactionMode && (!canOperate || isTokenMoving || isDiceRolling)) return;
+    if (debt && !mortgageableTileIds.includes(tileId)) return;
     if (interactionMode === 'MORTGAGE') {
       if (mortgageableTileIds.includes(tileId)) {
-        if (debt) { handleMortgage(tileId); return; }
         // 需求 6：点击后弹出抵押价格，可以确认或取消
         setConfirmMortgage({ tileId, mode: 'MORTGAGE' });
         return;
@@ -649,22 +603,11 @@ export const App: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
       }
     }
 
-    // Debt clicks select mortgage targets on the board without opening dialogs.
+    // During debt clearing, only highlighted mortgage targets are actionable.
     if (debt) return;
 
-    // 点击机会与命运地块打开卡片一览弹窗
     const def = getTile(tileId);
-    if (def.type === 'CHANCE') {
-      setCardModalDeck('CHANCE');
-      return;
-    }
-    if (def.type === 'CHEST') {
-      setCardModalDeck('COMMUNITY_CHEST');
-      return;
-    }
-    if (def.type === 'TAX') {
-      return;
-    }
+    if (def.type === 'TAX') return;
 
     // 默认打开属性详情或功能格弹窗 (需求 9)
     setSelectedTileId(tileId);
@@ -691,20 +634,28 @@ export const App: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
   };
   const debtForDisplay=(id:string)=>(snapshot.pendingDebt?.debtorId===id?snapshot.pendingDebt.amount:0)+(snapshot.debtQueue??[]).filter(d=>d.debtorId===id).reduce((sum,d)=>sum+d.amount,0);
   const teamAssetForDisplay=(team:string)=>snapshot.players.filter(p=>p.teamId===team&&!p.isBankrupt).reduce((sum,p)=>sum+p.cash-debtForDisplay(p.id)+p.properties.reduce((value,id)=>value+(snapshot.tiles[id].isMortgaged?0:calculateMortgageValue(getTile(id),snapshot.tiles[id].houses)),0),0);
-  const renderPlayerCard = (p: PlayerState) => (
+  const operationDisabled = !canOperate || isTokenMoving || isDiceRolling || isGamePaused;
+  const canSurrender = !operationDisabled && !portraitGuard && !snapshot.activeTrade && !snapshot.auction;
+  const renderPlayerCard = (p: PlayerState, compact = false) => (
     <PlayerCard
       key={p.id}
       player={p}
-      isCurrentTurn={p.id === operatingPlayer.id}
+      compact={compact}
+      avatarSeed={String(snapshot.startedAt) + p.id}
+      isCurrentTurn={!showSetup && !snapshot.isGameOver && p.id === (snapshot.activeTrade?.receiverId ?? snapshot.auction?.currentBidderId ?? operatingPlayer.id)}
       pendingDebtAmount={debtForDisplay(p.id)}
       isManaged={!p.isAI && managedPlayerIds.has(p.id)}
-      onToggleManaged={!p.isAI ? () => toggleManaged(p.id) : undefined}
+      actions={compact && !snapshot.isGameOver && !showSetup && !p.isAI && !p.isBankrupt &&
+        <ManagedControls players={[p]} managedIds={managedPlayerIds} onToggle={toggleManaged}
+          disabled={isGamePaused || portraitGuard}
+          surrender={<SurrenderButton playerLabel={playerLogLabel(p)}
+            disabled={p.id !== operatingPlayer.id || !canSurrender} onConfirm={handleSurrender}/>}/>}
       tiles={snapshot.tiles}
       engine={engine}
-      onHighlightChange={setHighlightOwnerId}
       onSelectProperty={(id) => setSelectedTileId(id)}
       onInitiateTrade={
-        engine.config.allowTrading && isHumanTurn && snapshot.turnPhase === 'ACTIONS_ALLOWED'
+        engine.config.allowTrading && isHumanTurn && snapshot.turnPhase === 'ACTIONS_ALLOWED' &&
+          (!compact || (!operationDisabled && !showSetup && !portraitGuard && !snapshot.activeTrade))
           ? (targetId) => {
               setTradeTargetPlayerId(targetId);
               setViewingTradePlayerId(currentPlayer.id);
@@ -715,85 +666,35 @@ export const App: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
     />
   );
 
-  return (
-    <div ref={fullscreen.ref} data-game-fullscreen={fullscreen.active} data-game-paused={isGamePaused || portraitGuard} className={`game-screen flex flex-col h-screen w-screen overflow-hidden bg-slate-950 font-sans ${MOBILE_ADAPTATION_ENABLED ? 'mobile-ui' : ''}`}>
-      {/* 顶部状态与控制栏 */}
-      <GameHeader
-        onExit={onExit}
-        onFullscreen={fullscreen.toggle}
-        bgmControls={<BgmControls player={bgm} onChange={setBgmId}/>}
-        round={snapshot.round}
-        freeParkingPool={snapshot.freeParkingPool}
-        builtHouses={engine.getTotalBuiltHouses()}
-        builtHotels={engine.getTotalBuiltLandmarks()}
-        speed={speed}
-        onSpeedChange={setSpeed}
-        onOpenSetup={() => setShowSetup(true)}
-        onToggleLogs={() => setShowLogs(!showLogs)}
-        showLogs={showLogs}
-        isPaused={isGamePaused}
-        onTogglePause={() => setIsGamePaused((prev) => !prev)}
-      />
-
-      <BgmAudio player={bgm}/>
-      <FullscreenOverlay active={fullscreen.active} error={fullscreen.error} onExit={fullscreen.toggle}><BgmControls player={bgm} onChange={setBgmId}/></FullscreenOverlay>
-      {MOBILE_ADAPTATION_ENABLED && <LandscapeGuard onChange={setPortraitGuard}/>}
-      <nav className="mobile-player-strip" aria-label="玩家概览">{snapshot.players.map(p => <button key={p.id} style={{borderColor:p.color}} onClick={() => setMobilePlayer(v => v === p.id ? null : p.id)} aria-label={`查看P${getPlayerShortBadge(p)}玩家信息`}><b>P{getPlayerShortBadge(p)}</b><span>{formatCurrency(p.cash)}</span>{managedPlayerIds.has(p.id) && !p.isAI ? ' 🤖' : ''}</button>)}</nav>
-      {mobilePlayer && <div className="mobile-player-detail"><button className="sheet-close" onClick={() => setMobilePlayer(null)}>关闭玩家信息 ×</button>{renderPlayerCard(snapshot.players.find(p => p.id === mobilePlayer) || currentPlayer)}</div>}
-      {/* 主对局舞台 */}
-      <main className="flex-1 min-h-0 flex overflow-hidden relative">
-        {/* 左侧/居中：40 格棋盘与中央操作面板 */}
-        <section className="flex-1 flex items-center justify-center p-2 relative overflow-auto min-h-0">
-          <BoardCanvas
-            paused={isGamePaused || showSetup || portraitGuard}
-            key={events[0]?.timestamp}
-            managedMotion movement={visualMovement}
-            salaryAmount={engine.config.salaryAmount}
-            players={snapshot.players}
-            tiles={snapshot.tiles}
-            currentPlayerId={snapshot.currentPlayerId}
-            onTileClick={handleTileClick}
-            selectedTileId={selectedTileId}
-            highlightOwnerId={highlightOwnerId}
-            movingPlayerId={snapshot.currentPlayerId}
-            targetPosition={currentPlayer.position}
-            freeParkingPool={snapshot.freeParkingPool}
-            highlightTileIds={
-              interactionMode === 'MORTGAGE'
-                ? mortgageableTileIds
-                : interactionMode === 'UNMORTGAGE'
-                ? unmortgageableTileIds
-                : undefined
-            }
-            interactionMode={interactionMode}
-            onMovementComplete={handleMovementComplete}
-          >
-            <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
-              <div className="board-hub-grid">
-                <div data-testid="players-left" data-player-count={leftPlayers.length} className="player-list-panel relative pointer-events-auto">
-                  <div className="absolute bottom-full left-0 right-0 mb-4 text-center text-sm font-black text-white drop-shadow-md">
-                    {teamMode && 'A 队'}
-                    {teamMode && <div className="text-xs text-amber-200 mt-1">队伍资产 {formatCurrency(teamAssetForDisplay('A'))}</div>}
-                  </div>
-                  {leftPlayers.map(renderPlayerCard)}
-                </div>
-                <div data-testid="dice-center" className="relative pointer-events-auto flex flex-col items-center h-full min-h-0">
-                  <DiceView
+  const handleSurrender = () => {
+    if (pauseClockRef.current || isTokenMovingRef.current || isDiceRollingRef.current || managedPlayerIdsRef.current.has(operatingPlayer.id)) return;
+    const result = engine.surrender(operatingPlayer.id);
+    if (!result.success) { showToast(result.message); return; }
+    if (aiTimerRef.current) clearTimeout(aiTimerRef.current);
+    setInteractionMode(null); setConfirmMortgage(null); setSelectedTileId(null);
+    syncSnapshot();
+  };
+  const operationPanel = (<DiceView
+                    bailCost={engine.config.bailCost}
+                    mobile={viewport.mobile}
                     paused={isGamePaused || showSetup || portraitGuard}
                     lastRoll={snapshot.lastRoll}
                     currentPlayer={operatingPlayer}
                     countdown={countdown ? { seconds: countdown.seconds } : null}
-                    debtControls={debt ? <DebtActions engine={engine} debt={debt} player={operatingPlayer}
-                      disabled={!canOperate || isTokenMoving}
-                      onMortgage={handleMortgage} onSellHouse={handleSellHouse} onResolve={handleResolveDebt} /> : undefined}
+                    managedControls={!viewport.mobile && !snapshot.isGameOver && !showSetup && <ManagedControls players={snapshot.players}
+                      managedIds={managedPlayerIds} onToggle={toggleManaged} disabled={isGamePaused || portraitGuard}
+                      surrender={!operatingPlayer.isAI && !operatingPlayer.isBankrupt && canOperate &&
+                        <SurrenderButton key={operatingPlayer.id} playerLabel={playerLogLabel(operatingPlayer)}
+                          disabled={!canSurrender} onConfirm={handleSurrender}/>}/>}
+                    decisionControls={debt ? <DebtActions remaining={Math.max(0, debt.amount - operatingPlayer.cash)}
+                      canMortgage={canMortgage}/> : undefined}
                     turnPhase={snapshot.turnPhase}
                     mustRollAgain={snapshot.mustRollAgain}
-                    consecutiveDoubles={snapshot.consecutiveDoubles}
                     onRollDice={handleRollDice}
                     onPayBail={handlePayBail}
                     onUseJailCard={handleUseJailCard}
                     onEndTurn={handleEndTurn}
-                    canMortgage={canMortgage}
+                    canMortgage={!debt && canMortgage}
                     canUnmortgage={canUnmortgage}
                     interactionMode={interactionMode}
                     onToggleMortgageMode={() =>
@@ -808,32 +709,100 @@ export const App: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
                     }}
                     allowTrading={engine.config.allowTrading}
                     rolling={isDiceRolling}
-                    disabled={!canOperate || isTokenMoving || isDiceRolling || isGamePaused}
-                  />
+                    vibrateOnRoll={manualDiceRoll}
+                    disabled={operationDisabled}
+                  />);
+
+  const boardInfo = <BoardCenterInfo isMobile={viewport.mobile} round={snapshot.round}
+    startedAt={showSetup ? undefined : snapshot.startedAt} endedAt={snapshot.endedAt}/>;
+  const actionNotice = noticeFrame?.notice && (
+    <div key={noticeFrame.event.seq} data-testid="action-popup" aria-live="polite"
+      className="action-popup-position absolute inset-x-0 flex items-center justify-center pointer-events-none z-50 px-4">
+      <div style={{ animationDuration: `${noticeFrame.durationMs}ms`, animationPlayState: isGamePaused || showSetup || portraitGuard ? 'paused' : 'running' }}
+        className="bg-slate-900/95 border-2 border-amber-400 text-amber-200 font-black text-lg md:text-xl px-7 py-3.5 rounded-3xl shadow-2xl shadow-amber-950/70 backdrop-blur-md flex items-center justify-center gap-3 max-w-[85%] text-center action-popup-animation">
+        <span className="leading-snug text-center">{noticeFrame.notice}</span>
+      </div>
+    </div>
+  );
+
+  return (
+    <div ref={fullscreen.ref} data-game-fullscreen={fullscreen.active} data-game-paused={isGamePaused || portraitGuard} style={viewport.mobile ? { width: viewport.width, height: viewport.height, left: viewport.left, top: viewport.top } : undefined} className={`game-screen flex flex-col h-screen w-screen overflow-hidden font-sans ${viewport.mobile ? 'mobile-ui' : ''}`}>
+      {/* 顶部状态与控制栏 */}
+      <GameHeader
+        onExit={onExit}
+        onFullscreen={fullscreen.toggle}
+        bgmControls={<BgmControls player={bgm} onChange={setBgmId}/>}
+        round={snapshot.round}
+        freeParkingPool={snapshot.freeParkingPool}
+        freeParkingPoolEnabled={engine.config.freeParkingPool}
+        onOpenSetup={() => setShowSetup(true)}
+        onToggleLogs={() => setShowLogs(!showLogs)}
+        showLogs={showLogs}
+        isPaused={isGamePaused}
+        onTogglePause={() => setIsGamePaused((prev) => !prev)}
+      />
+
+      <BgmAudio player={bgm}/>
+      {!viewport.mobile && <FullscreenOverlay active={fullscreen.active} error={fullscreen.error} onExit={fullscreen.toggle}><BgmControls player={bgm} onChange={setBgmId}/></FullscreenOverlay>}
+      {/* 主对局舞台 */}
+      <GameStage mobile={viewport.mobile} portrait={viewport.portrait} awake={!snapshot.isGameOver && !showSetup && !portraitGuard} controls={operationPanel}
+        boardInfo={boardInfo} actionNotice={actionNotice}
+        jailActions={!showSetup && !snapshot.isGameOver && !operatingPlayer.isAI && operatingPlayer.inJail && snapshot.turnPhase === 'TURN_START' && !debt &&
+          <JailActions player={operatingPlayer} bailCost={engine.config.bailCost} disabled={operationDisabled || portraitGuard}
+            onPayBail={handlePayBail} onUseJailCard={handleUseJailCard}/>}
+        players={(teamMode ? [...leftPlayers, ...rightPlayers] : snapshot.players).map(p => renderPlayerCard(p, true))}
+        logs={<EventLog embedded visible={showLogs} events={events} players={snapshot.players} onClose={() => setShowLogs(false)}/>}
+        showLogs={showLogs} onToggleLogs={() => setShowLogs(v => !v)} bgmControls={<BgmControls player={bgm} onChange={setBgmId}/>}
+        fullscreen={fullscreen.active} fullscreenError={fullscreen.error} onFullscreen={fullscreen.toggle} paused={isGamePaused} onPause={() => setIsGamePaused(v => !v)} onSetup={() => setShowSetup(true)} onLeave={onExit}>
+          <BoardCanvas
+            paused={isGamePaused || showSetup || portraitGuard}
+            key={events[0]?.timestamp}
+            managedMotion movement={visualMovement}
+            players={snapshot.players}
+            tiles={snapshot.tiles}
+            onTileClick={handleTileClick}
+            selectedTileId={selectedTileId}
+            movingPlayerId={snapshot.currentPlayerId}
+            targetPosition={currentPlayer.position}
+            freeParkingPool={snapshot.freeParkingPool}
+            highlightTileIds={
+              interactionMode === 'MORTGAGE'
+                ? mortgageableTileIds
+                : interactionMode === 'UNMORTGAGE'
+                ? unmortgageableTileIds
+                : undefined
+            }
+            interactionMode={interactionMode}
+            onMovementComplete={handleMovementComplete}
+          >
+            {!viewport.mobile && (
+            <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
+              <div className="board-hub-grid">
+                <div data-testid="players-left" data-player-count={leftPlayers.length} className="player-list-panel relative pointer-events-auto">
+                  <div className="absolute bottom-full left-0 right-0 mb-4 text-center text-sm font-black text-white drop-shadow-md">
+                    {teamMode && 'A 队'}
+                    {teamMode && <div className="text-xs text-amber-200 mt-1">队伍资产 {formatCurrency(teamAssetForDisplay('A'))}</div>}
+                  </div>
+                  {leftPlayers.map(p => renderPlayerCard(p))}
+                </div>
+                <div data-testid="dice-center" className="relative pointer-events-auto flex flex-col items-center h-full min-h-0">
+                  {operationPanel}
                 </div>
                 <div data-testid="players-right" data-player-count={rightPlayers.length} className="player-list-panel relative pointer-events-auto">
                   <div className="absolute bottom-full left-0 right-0 mb-4 text-center text-sm font-black text-white drop-shadow-md">
                     {teamMode && 'B 队'}
                     {teamMode && <div className="text-xs text-amber-200 mt-1">队伍资产 {formatCurrency(teamAssetForDisplay('B'))}</div>}
                   </div>
-                  {rightPlayers.map(renderPlayerCard)}
+                  {rightPlayers.map(p => renderPlayerCard(p))}
                 </div>
               </div>
             </div>
-
-            {/* 需求 1：行动日志：标题原高度，2 秒淡出 */}
-            {actionPopup && (
-              <div
-                key={actionPopup.key}
-                data-testid="action-popup" aria-live="polite"
-                className="action-popup-position absolute inset-x-0 flex items-center justify-center pointer-events-none z-50 px-4"
-              >
-                <div style={{animationDuration:`${actionPopup.durationMs}ms`,animationPlayState:isGamePaused||showSetup||portraitGuard?'paused':'running'}} className="bg-slate-900/95 border-2 border-amber-400 text-amber-200 font-black text-lg md:text-xl px-7 py-3.5 rounded-3xl shadow-2xl shadow-amber-950/70 backdrop-blur-md flex items-center justify-center gap-3 max-w-[85%] text-center action-popup-animation">
-                  <span className="text-2xl shrink-0">{actionPopup.icon}</span>
-                  <span className="leading-snug text-center">{actionPopup.text}</span>
-                </div>
-              </div>
             )}
+
+            {!viewport.mobile && <>
+              <div className="board-center-info-position pointer-events-none z-20">{boardInfo}</div>
+              {actionNotice}
+            </>}
 
             {/* 操作提示与警告 Toast (居中显示在棋盘顶部) */}
             {toast && (
@@ -855,10 +824,9 @@ export const App: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
               </div>
             )}
           </BoardCanvas>
-        </section>
-
-
-      </main>
+      </GameStage>
+      {noticeFrame?.rentTransfer && !showSetup && <RentTransferAnimation key={noticeFrame.event.seq} transfer={noticeFrame.rentTransfer}
+        players={noticeFrame.snapshot.players} paused={isGamePaused || portraitGuard}/>}
 
       {/* 弹窗：购买地产决定 (需求 2：移动动画完成后方可展示) */}
       {snapshot.turnPhase === 'AWAITING_BUY_DECISION' && isHumanTurn && !isTokenMoving && (
@@ -872,12 +840,13 @@ export const App: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
       )}
 
       {/* 弹窗：抵押 / 赎回确认弹窗 (需求 6：点击后弹出抵押价格，可以确认或取消) */}
-      {confirmMortgage && !debt && (
+      {confirmMortgage && (
         <MortgageConfirmModal
           tileId={confirmMortgage.tileId}
           mode={confirmMortgage.mode}
           tileRuntime={snapshot.tiles[confirmMortgage.tileId]}
-          playerCash={currentPlayer.cash}
+          playerCash={operatingPlayer.cash}
+          disabled={!canOperate || isGamePaused || isTokenMoving || isDiceRolling || showSetup || portraitGuard}
           onConfirm={() => {
             const targetId = confirmMortgage.tileId;
             const targetMode = confirmMortgage.mode;
@@ -920,7 +889,7 @@ export const App: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
       )}
 
       {/* 抽屉：历史动态与日志 */}
-      {showLogs && <EventLog events={events} players={snapshot.players} onClose={() => setShowLogs(false)} />}
+      {showLogs && !viewport.mobile && <EventLog events={events} players={snapshot.players} onClose={() => setShowLogs(false)} />}
 
       {/* 弹窗：自由商业交易中心 */}
       {showTradeModal && (
@@ -1024,14 +993,6 @@ export const App: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
           players={snapshot.players}
           engine={engine}
           onRestart={() => setShowSetup(true)}
-        />
-      )}
-
-      {/* 命运与机会卡片全览弹窗 */}
-      {cardModalDeck && (
-        <CardsModal
-          deck={cardModalDeck}
-          onClose={() => setCardModalDeck(null)}
         />
       )}
 

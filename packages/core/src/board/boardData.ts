@@ -111,7 +111,7 @@ export const BOARD_TILES: readonly TileDefinition[] = [
   // 10: 探监 / 监狱 (Jail / Just Visiting)
   {
     id: 10,
-    name: '监狱 / 仅探监',
+    name: '监狱',
     nameEn: 'Jail / Just Visiting',
     type: 'JAIL',
     description: '正常路过停留属于探监无惩罚；若被捕入狱则在此服刑。',
@@ -219,7 +219,7 @@ export const BOARD_TILES: readonly TileDefinition[] = [
   // 20: 免费停车场 (Free Parking)
   {
     id: 20,
-    name: '免费停车场',
+    name: '停车场',
     nameEn: 'Free Parking',
     type: 'FREE_PARKING',
     description: '安全休息区域；若开启累积奖池房规，可领取全部奖金。',
@@ -451,7 +451,7 @@ export const UTILITY_MULTIPLIERS = {
 export const DEFAULT_GAME_CONFIG = {
   playerCount: 2, // 需求 10：默认两个玩家
   gameMode: 'FREE_FOR_ALL' as const,
-  turnTimeoutSeconds: 15,
+  turnTimeoutSeconds: 18,
   startingCash: 8_000_000,
   salaryAmount: 2_000_000,
   doubleSalaryOnGo: false,
@@ -462,5 +462,5 @@ export const DEFAULT_GAME_CONFIG = {
   freeParkingPool: false,
   jailRentCollection: false,
   allowTrading: false,
-  bailCost: 500_000,
+  bailCost: 1_000_000,
 };

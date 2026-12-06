@@ -17,11 +17,11 @@ for(const [id,unit]of [[1,250_000],[11,500_000],[21,750_000],[31,1_000_000]])for
   const cost=calculateUnmortgageCost(getTile(id),t);assert.equal(cost,Math.round(expected*1.1));
   assert.equal(e.unmortgageProperty(id).success,true);assert.equal(p.cash,cash+expected-cost);assert.equal(t.houses,level);assert.equal(t.mortgagePrincipal,undefined);
 }
-// Frozen buildings transfer with their actual outstanding loan; they are not sold twice.
+// Bankruptcy clears frozen buildings and the outstanding loan as the land returns to public ownership.
 {
  const e=make(),p=e.getPlayer('p1')!,t=e.getTileRuntime(1);p.properties.push(1);Object.assign(t,{ownerId:'p1',houses:3});
- e.mortgageProperty(1);const principal=t.mortgagePrincipal,receiver=e.getPlayer('p2')!,cash=receiver.cash;p.cash=0;
+ e.mortgageProperty(1);const receiver=e.getPlayer('p2')!,cash=receiver.cash;p.cash=0;
  (e as any).chargePlayerMoney(p,1_000_000,'p2','RENT');
- assert.equal(t.ownerId,'p2');assert.equal(t.houses,3);assert.equal(t.mortgagePrincipal,principal);assert.equal(receiver.cash,cash);
+ assert.equal(t.ownerId,null);assert.equal(t.houses,0);assert.equal(t.isMortgaged,false);assert.equal(t.mortgagePrincipal,undefined);assert.equal(receiver.cash,cash);assert.equal(receiver.properties.includes(1),false);
 }
 console.log('✅ v0.6.3: 22 rent tables, 4 sides × 6 mortgage levels, freeze/redemption/equity/liquidation/team/inheritance');

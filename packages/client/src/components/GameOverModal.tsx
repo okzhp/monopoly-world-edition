@@ -1,7 +1,10 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { PlayerState, MonopolyEngine, getTile, getColorGroupTiles } from '@monopoly/core';
-import { COLOR_GROUP_PALETTE, formatCurrency, formatFullCurrency, getPlayerShortBadge } from '../utils/boardLayout.js';
+import { formatCurrency, formatFullCurrency } from '../utils/boardLayout.js';
+import { useColorGroupPalette } from '../theme/ColorTheme.js';
+import { playerLogLabel } from '@monopoly/protocol';
 import { soundFx } from '../utils/audio.js';
+import { formatGameDuration } from '../utils/gameDuration.js';
 
 interface GameOverModalProps {
   restartDisabled?: boolean;
@@ -23,6 +26,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   onRestart,
 }) => {
   const [activeTab, setActiveTab] = useState<TabType>('CHART');
+  const COLOR_GROUP_PALETTE = useColorGroupPalette();
 
   useEffect(() => {
     soundFx.playFanfare();
@@ -30,6 +34,9 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
 
   const snapshot = useMemo(() => engine.getSnapshot(), [engine]);
   const assetHistory = useMemo(() => engine.getAssetHistory(), [engine]);
+  const duration = snapshot.startedAt !== undefined && snapshot.endedAt !== undefined
+    ? formatGameDuration(snapshot.startedAt, snapshot.endedAt)
+    : undefined;
 
   // 按最终总资产降序排序排行榜
   const ranked = useMemo(() => {
@@ -110,49 +117,35 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
       maxVal,
       lines,
       yTicks,
-      rounds,
       getX,
     };
   }, [assetHistory, players]);
 
   return (
-    <div className="fixed inset-0 bg-slate-950/85 backdrop-blur-md z-50 flex items-center justify-center p-4 animate-in fade-in duration-300">
-      <div className="bg-slate-900 border border-amber-500/50 rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col text-slate-100 max-h-[92vh]">
-        {/* 顶部冠军展台 */}
-        <div className="bg-gradient-to-b from-amber-500/25 via-amber-600/10 to-slate-900 p-5 flex flex-col items-center text-center">
-          <div className="text-4xl mb-1 animate-bounce">👑</div>
-          <h2 className="text-2xl font-black text-amber-400">大富翁终局揭晓</h2>
-          <div className="text-xs text-slate-300 mt-0.5">
-            恭喜本局最终傲视群雄的商业领袖！
+    <div role="dialog" aria-modal="true" aria-labelledby="game-result-title"
+      className="game-result-overlay bg-slate-950/85 backdrop-blur-md z-50">
+      <div className="game-result-card bg-slate-900 border border-amber-500/50 rounded-3xl shadow-2xl text-slate-100">
+        <header className="game-result-header bg-gradient-to-b from-amber-500/20 to-slate-900">
+          <div className="game-result-heading">
+            <h2 id="game-result-title" className="font-black text-amber-400">对局结算</h2>
+            {duration && <span className="game-result-duration">游戏时长 <time data-testid="game-result-duration" dateTime={duration.dateTime}>{duration.text}</time></span>}
           </div>
-
-          {snapshot.winnerTeamId && (
-            <div className="mt-3 rounded-2xl border border-amber-500/70 bg-slate-800/90 px-5 py-3">
-              <div className="text-xl font-black text-amber-300">{snapshot.winnerTeamId} 队获胜</div>
-              <div className="mt-1 text-sm">{players.filter((p) => p.teamId === snapshot.winnerTeamId).map((p) => p.name).join(' · ')}</div>
-              <div className="mt-1 text-xs text-amber-400">队伍总资产：{formatFullCurrency(engine.calculateTeamAsset(snapshot.winnerTeamId))}</div>
+          {snapshot.winnerTeamId ? (
+            <div className="game-result-winner">
+              <strong>{snapshot.winnerTeamId} 队获胜</strong>
+              <span>{players.filter(p => p.teamId === snapshot.winnerTeamId).map(playerLogLabel).join(' · ')}</span>
+              <span>{formatFullCurrency(engine.calculateTeamAsset(snapshot.winnerTeamId))}</span>
+            </div>
+          ) : winner && (
+            <div className="game-result-winner">
+              <strong>{playerLogLabel(winner)} 获胜</strong>
+              <span>{formatFullCurrency(engine.calculateTotalAsset(winner))}</span>
             </div>
           )}
-          {winner && !snapshot.winnerTeamId && (
-            <div className="mt-3 flex items-center gap-3 bg-slate-800/90 border border-amber-500/70 py-2 px-5 rounded-2xl shadow-xl">
-              <span
-                className="w-9 h-9 rounded-full flex items-center justify-center text-white text-base font-black shadow-md shrink-0"
-                style={{ backgroundColor: winner.color }}
-              >
-                P{getPlayerShortBadge(winner)}
-              </span>
-              <div className="text-left">
-                <div className="font-extrabold text-base text-slate-100">{winner.name}</div>
-                <div className="text-xs text-amber-400 font-bold">
-                  最终总资产: {formatFullCurrency(engine.calculateTotalAsset(winner))}
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
+        </header>
 
         {/* 标签栏 */}
-        <div className="flex border-b border-slate-800 bg-slate-950/60 px-5 pt-1 gap-2 text-xs">
+        <div className="game-result-tabs flex border-b border-slate-800 bg-slate-950/60 text-xs">
           <button
             type="button"
             onClick={() => setActiveTab('CHART')}
@@ -162,7 +155,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                 : 'border-transparent text-slate-400 hover:text-slate-200'
             }`}
           >
-            📈 资产走势折线图
+            资产走势
           </button>
           <button
             type="button"
@@ -173,7 +166,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                 : 'border-transparent text-slate-400 hover:text-slate-200'
             }`}
           >
-            🏙️ 地产势力分布
+            地产分布
           </button>
           <button
             type="button"
@@ -184,32 +177,29 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                 : 'border-transparent text-slate-400 hover:text-slate-200'
             }`}
           >
-            🏆 财富排行榜
+            财富排行
           </button>
         </div>
 
         {/* 面板内容 */}
-        <div className="p-4 flex-1 overflow-y-auto min-h-0 text-xs">
+        <div className={activeTab === 'CHART' ? 'game-result-body game-result-chart-tab' : 'game-result-body game-result-list text-xs'}>
           {/* TAB 1: 资产趋势折线图 */}
           {activeTab === 'CHART' && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between text-slate-400 text-[11px] px-1">
-                <span>资产演化轨迹 (单位：$)</span>
-                <div className="flex items-center gap-3">
-                  {players.map((p) => (
-                    <div key={p.id} className="flex items-center gap-1.5">
-                      <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: p.color }} />
-                      <span className="text-slate-300 font-semibold">{p.name}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
+            <div className="game-result-chart">
+              <ul className="game-result-legend">
+                {players.map(p => (
+                  <li key={p.id} title={playerLogLabel(p)}>
+                    <i style={{ backgroundColor: p.color }} aria-hidden="true"/>
+                    <span>{playerLogLabel(p)}</span>
+                  </li>
+                ))}
+              </ul>
 
               {chartData ? (
-                <div className="bg-slate-950/90 rounded-2xl border border-slate-800/80 p-2 overflow-x-auto flex justify-center">
+                <div className="game-result-plot bg-slate-950/90 border border-slate-800/80">
                   <svg
                     viewBox={`0 0 ${chartData.svgWidth} ${chartData.svgHeight}`}
-                    className="w-full max-w-lg h-auto select-none"
+                    role="img" aria-label="各玩家净资产折线图" className="select-none"
                   >
                     {/* 背景水平网格线与 Y 轴刻度 */}
                     {chartData.yTicks.map((tick, i) => (
@@ -227,7 +217,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                           x={chartData.padding.left - 8}
                           y={tick.y + 3}
                           fill="#94a3b8"
-                          fontSize="9"
+                          fontSize="12"
                           textAnchor="end"
                           fontFamily="sans-serif"
                         >
@@ -246,26 +236,17 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                       strokeWidth="1.5"
                     />
 
-                    {/* X 轴轮数标注 */}
-                    {chartData.rounds.map((r, i) => {
-                      if (chartData.rounds.length > 10 && i % 2 !== 0 && i !== chartData.rounds.length - 1) {
-                        return null;
-                      }
-                      const x = chartData.getX(r);
-                      return (
-                        <text
-                          key={r}
-                          x={x}
-                          y={chartData.svgHeight - 12}
-                          fill="#94a3b8"
-                          fontSize="9"
-                          textAnchor="middle"
-                          fontFamily="sans-serif"
-                        >
-                          第{r}轮
-                        </text>
-                      );
-                    })}
+                    {/* X 轴仅标注最终轮数，避免长局标签重叠。 */}
+                    <text
+                      x={chartData.getX(chartData.maxRound)}
+                      y={chartData.svgHeight - 12}
+                      fill="#94a3b8"
+                      fontSize="9"
+                      textAnchor="end"
+                      fontFamily="sans-serif"
+                    >
+                      第{chartData.maxRound}轮
+                    </text>
 
                     {/* 各玩家折线 */}
                     {chartData.lines.map(({ player, points, pathStr }) => (
@@ -423,14 +404,13 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
         </div>
 
         {/* 底部再来一局按钮 */}
-        <div className="p-4 bg-slate-950/80 border-t border-slate-800">
+        <div className="game-result-footer bg-slate-950/80 border-t border-slate-800">
           <button
             onClick={onRestart}
             disabled={restartDisabled}
-            className="w-full py-3 rounded-2xl font-black bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-slate-950 shadow-lg shadow-amber-500/20 active:scale-95 transition text-sm flex items-center justify-center gap-2"
+            className="w-full rounded-xl font-black bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-slate-950 shadow-lg shadow-amber-500/20 active:scale-95 transition text-sm flex items-center justify-center gap-2"
           >
             <span>{restartLabel ?? '开启新一轮世界之旅'}</span>
-            <span>🚀</span>
           </button>
         </div>
       </div>

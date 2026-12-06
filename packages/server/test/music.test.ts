@@ -39,6 +39,18 @@ assert.equal(restored.roomFor(host)!.state.bgmId, 'coconut');
 assert(rpc(host, 'START').ok);
 assert.equal(rpc(host, 'CONFIG', { config: {}, bgmId: 'future' }).ok, false);
 assert.equal(service.roomFor(host)!.state.bgmId, 'coconut');
+const playing = service.roomFor(host)!;
+const { notBefore, configRevision, decisionSerial, clockAt, budgets } = playing.state;
+assert.equal(rpc(guest, 'SET_BGM', { bgmId: 'future' }).ok, false);
+assert.equal(rpc(host, 'SET_BGM', { bgmId: '/arbitrary.mp3' }).ok, false);
+assert(rpc(host, 'SET_BGM', { bgmId: 'future' }).ok);
+assert.equal(service.roomFor(host)!.state.bgmId, 'future');
+assert.deepEqual(service.roomFor(host)!.state.budgets, budgets);
+assert.equal(service.roomFor(host)!.state.configRevision, configRevision);
+assert.equal(service.roomFor(host)!.state.decisionSerial, decisionSerial);
+assert.equal(service.roomFor(host)!.state.clockAt, clockAt);
+assert.equal(service.roomFor(host)!.state.notBefore, notBefore);
+assert.equal(new RoomService(store).roomFor(host)!.state.bgmId, 'future');
 const legacy = service.roomFor(host)!.save(); delete legacy.bgmId; store.saveRoom(legacy.id, legacy);
 assert.equal(new RoomService(store).rooms.get(legacy.id)!.state.bgmId, DEFAULT_BGM_ID);
 store.close();
@@ -60,4 +72,4 @@ try {
     assert.equal(invalid.status, 416);
   }
 } finally { await server.close(); }
-console.log('✅ BGM: 8 tracks/default, host authority, readiness preserved, persistence/legacy defaults, game lock and MP3 byte ranges');
+console.log('✅ BGM: 8 tracks/default, host authority, readiness preserved, persistence/legacy defaults, in-game host changes and MP3 byte ranges');

@@ -11,9 +11,10 @@ export default defineConfig({
     },
   },
   server: {
-    port: 3000,
+    port: 4000,
+    strictPort: true,
     host: '0.0.0.0',
     open: false,
-    proxy: { '/socket.io': { target: 'http://127.0.0.1:3001', ws: true }, '/api': 'http://127.0.0.1:3001' },
+    proxy: { '/socket.io': { target: 'http://127.0.0.1:4001', ws: true }, '/api': 'http://127.0.0.1:4001' },
   },
 });

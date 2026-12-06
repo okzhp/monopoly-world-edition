@@ -7,7 +7,7 @@
     "build": "tsc",
     "start": "node dist/index.js",
     "dev": "node --watch dist/index.js",
-    "test": "node --experimental-strip-types test/rooms.test.ts && node --experimental-strip-types test/nested.test.ts && node --experimental-strip-types test/retention.test.ts && node --experimental-strip-types test/music.test.ts"
+    "test": "node --experimental-strip-types test/rooms.test.ts && node --experimental-strip-types test/nested.test.ts && node --experimental-strip-types test/retention.test.ts && node --experimental-strip-types test/music.test.ts && node --experimental-strip-types test/staticEncoding.test.ts && node --experimental-strip-types test/surrender.test.ts && node --experimental-strip-types test/bankruptcy.test.ts"
   },
   "dependencies": {
     "@monopoly/core": "*",

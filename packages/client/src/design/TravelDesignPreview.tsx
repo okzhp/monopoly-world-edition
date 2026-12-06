@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MonopolyEngine, getTile, type PlayerState, type TileRuntimeState } from '@monopoly/core';
+import { ManagedControls } from '../components/ManagedControls.js';
 import { DiceView } from '../components/DiceView.js';
 import { PlayerCard } from '../components/PlayerCard.js';
 import { computeBoardLayout, FIXED_BOARD_SIZE, formatCurrency } from '../utils/boardLayout.js';
@@ -32,7 +33,6 @@ export default function TravelDesignPreview() {
   const [paused, setPaused] = useState(false);
   const [selected, setSelected] = useState(6);
   const [tileState, setTileState] = useState<TravelTileState>('selected');
-  const [highlightOwner, setHighlightOwner] = useState<string | null>(null);
   const [showNotice, setShowNotice] = useState(true);
   const [managed, setManaged] = useState<Set<string>>(new Set());
   const data = useMemo(() => {
@@ -60,10 +60,13 @@ export default function TravelDesignPreview() {
   const right = data.players.filter((_, i) => i % 2 === 1);
   const card = (p: PlayerState) => <PlayerCard key={p.id} player={p} isCurrentTurn={p.id === 'p1'}
     engine={data.engine} tiles={data.tiles} pendingDebtAmount={scenario === 'debt' && p.id === 'p1' ? 9_000_000 : 0}
-    isManaged={managed.has(p.id)} onHighlightChange={setHighlightOwner}
-    onToggleManaged={p.isAI ? undefined : () => setManaged(old => {
-      const next = new Set(old); if (next.has(p.id)) next.delete(p.id); else next.add(p.id); return next;
-    })} />;
+    isManaged={managed.has(p.id)}
+    />;
+  const toggleManaged = (id: string) => setManaged(previous => {
+    const next = new Set(previous);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
   const changeScenario = (value: Scenario) => { setScenario(value); setManaged(new Set()); };
   return <div className="travel-review" style={travelVariables as React.CSSProperties} data-game-paused={paused}>
     <header className="review-header">
@@ -91,11 +94,12 @@ export default function TravelDesignPreview() {
             </div>
             <div className="review-console">
               <DiceView currentPlayer={data.players[0]} lastRoll={{ die1: 3, die2: 5, total: 8, isDoubles: false, consecutiveDoubles: 0 }}
-                countdown={{ seconds: 15 }} turnPhase="TURN_START" mustRollAgain={false} consecutiveDoubles={0}
+                countdown={{ seconds: 15 }} turnPhase="TURN_START" mustRollAgain={false}
                 disabled={paused} paused={paused} onRollDice={() => setShowNotice(v => !v)}
                 onPayBail={noop} onUseJailCard={noop} onEndTurn={noop} canMortgage canUnmortgage={false}
                 onToggleMortgageMode={() => setTileState(s => s === 'actionable' ? 'selected' : 'actionable')}
-                debtControls={scenario === 'debt' ? <div className="review-debt">
+                managedControls={<ManagedControls players={data.players} managedIds={managed} onToggle={toggleManaged}/>}
+                decisionControls={scenario === 'debt' ? <div className="review-debt">
                   <span>待付 $900 · 结算后现金 $-100</span><p>选择地产筹资</p>
                   <select aria-label="筹资地产样式预览"><option>马尔代夫 · 2级建筑</option><option>迪拜 · 空地</option></select>
                   <div><button disabled={paused}>拆卖一栋</button><button disabled={paused}>抵押所选地产</button></div>
@@ -124,7 +128,7 @@ export default function TravelDesignPreview() {
               const rect = rects[id], runtime = data.tiles[id];
               const owner = data.players.find(p => p.id === runtime.ownerId);
               paintTravelTile(ctx, rect, getTile(id), runtime, owner,
-                selected === id ? tileState : highlightOwner && owner?.id === highlightOwner ? 'selected' : 'normal');
+                selected === id ? tileState : 'normal');
               const occupants = data.players.filter(p => p.position === id);
               occupants.forEach((p, i) => {
                 const multi = occupants.length > 1;
@@ -140,11 +144,11 @@ export default function TravelDesignPreview() {
           </div>
         </div>
       </div>
-      <div className="review-footnote"><span>内侧色带＝街区　·　外沿 3px 色线 + P 编号＝产权　·　抵押仍保留名称与价格</span><span>旅馆 36 × 45 · 骰子 96 × 96</span></div>
+      <div className="review-footnote"><span>内侧色带＝街区　·　外沿色线 + P 编号＝产权　·　抵押仍保留名称与价格</span><span>旅馆 36 × 45 · 骰子 96 × 96</span></div>
       <section className="review-details">
         <div className="review-functional"><span className="review-eyebrow">六类功能格 · 同一印刷语言</span><div>
-          {([['GO', '起点'], ['JAIL', '探监 / 监狱'], ['FREE_PARKING', '免费停车场'], ['GO_TO_JAIL', '前往监狱'], ['CHANCE', '机会'], ['CHEST', '命运']] as const).map(([type, title]) =>
-            <div key={type}><ReviewCanvas width={70} height={70} label={title} paint={ctx => paintTravelSymbol(ctx, type, 35, 35, 29)} /><span>{title}</span></div>)}
+          {[0, 10, 20, 30, 7, 2].map(getTile).map(({ id, type, name }) =>
+            <div key={id}><ReviewCanvas width={70} height={70} label={name} paint={ctx => paintTravelSymbol(ctx, type, 35, 35, 29)} /><span>{name}</span></div>)}
         </div></div>
         <div className="review-deed" style={{ '--deed-color': travelGroups[getTile(selected).colorGroup ?? 'LIGHT_BLUE'] } as React.CSSProperties}>
           <div><span>世界之旅 · 地契</span><strong>{getTile(selected).name}</strong></div>

@@ -7,7 +7,8 @@ import {
   getTile,
   getColorGroupTiles,
 } from '@monopoly/core';
-import { COLOR_GROUP_PALETTE, formatCurrency, formatFullCurrency, toDisplayMoney, fromDisplayMoney } from '../utils/boardLayout.js';
+import { formatCurrency, formatFullCurrency, toDisplayMoney, fromDisplayMoney } from '../utils/boardLayout.js';
+import { useColorGroupPalette } from '../theme/ColorTheme.js';
 
 interface TradeModalProps {
   embedded?: boolean;
@@ -53,6 +54,7 @@ export const TradeModal: React.FC<TradeModalProps> = ({
   onCounterTrade,
   onCancelTrade,
 }) => {
+  const COLOR_GROUP_PALETTE = useColorGroupPalette();
   // P0-B: 当前弹窗审阅者/查看者（优先 viewingPlayerId，回退 currentPlayer）
   const viewerId = viewingPlayerId || currentPlayer.id;
   const viewer = players.find((p) => p.id === viewerId) || currentPlayer;
@@ -300,12 +302,6 @@ export const TradeModal: React.FC<TradeModalProps> = ({
                 <div className="text-xs font-semibold opacity-90">请审阅对方出价并做出选择</div>
               </div>
             </div>
-            <button
-              onClick={() => onRejectTrade(activeTrade.receiverId)}
-              className="w-8 h-8 rounded-full bg-black/20 hover:bg-black/30 flex items-center justify-center font-bold text-slate-900 transition"
-            >
-              ✕
-            </button>
           </div>
 
           {/* 对比主体 */}
@@ -446,12 +442,6 @@ export const TradeModal: React.FC<TradeModalProps> = ({
               </div>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-full bg-black/20 hover:bg-black/30 flex items-center justify-center font-bold text-slate-900 transition"
-          >
-            ✕
-          </button>
         </div>
 
         {/* 目标对手切换（若非还价模式） */}

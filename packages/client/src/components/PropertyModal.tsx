@@ -1,6 +1,8 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import { TileRuntimeState, PlayerState, MonopolyEngine, getTile, calculateMortgageValue, getMortgagePrincipal, calculateUnmortgageCost } from '@monopoly/core';
-import { COLOR_GROUP_PALETTE, formatCurrency, getPlayerShortBadge } from '../utils/boardLayout.js';
+import { playerLogLabel } from '@monopoly/protocol';
+import { formatCurrency } from '../utils/boardLayout.js';
+import { DeedDialog } from './DeedDialog.js';
 
 interface PropertyModalProps {
   tileId: number;
@@ -14,6 +16,9 @@ interface PropertyModalProps {
   onMortgage?: (tileId: number) => void;
   onUnmortgage?: (tileId: number) => void;
 }
+
+const functionalTileTypes = new Set(['GO', 'JAIL', 'FREE_PARKING', 'GO_TO_JAIL', 'CHANCE', 'CHEST']);
+const functionalTileTheme = { border: '#047857', header: '#059669' };
 
 // 绿色立体小房子 SVG (对齐图二)
 const GreenHouseIcon: React.FC<{ size?: number }> = ({ size = 22 }) => (
@@ -56,7 +61,6 @@ export const PropertyModal: React.FC<PropertyModalProps> = ({
 }) => {
   const def = getTile(tileId);
   const runtime = tiles[tileId];
-  const palette = def.colorGroup ? COLOR_GROUP_PALETTE[def.colorGroup] : null;
 
   const currentHouses = runtime?.houses || 0;
   const isMortgaged = !!runtime?.isMortgaged;
@@ -64,221 +68,38 @@ export const PropertyModal: React.FC<PropertyModalProps> = ({
   const mortgagePrice = isMortgaged?getMortgagePrincipal(def,runtime):calculateMortgageValue(def,currentHouses);
   const owner=players.find(p=>p.id===runtime?.ownerId);
 
-  // 监听 Escape 键快速关闭弹窗
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
-
-  // 判断是否为功能格（起点、监狱、停车场、前往监狱）
-  const isFunctional =
-    def.type === 'GO' ||
-    def.type === 'JAIL' ||
-    def.type === 'FREE_PARKING' ||
-    def.type === 'GO_TO_JAIL';
-
-  // 功能格的主题色与标题图标配置
-  const getFunctionalTheme = () => {
-    switch (def.type) {
-      case 'GO':
-        return {
-          bg: '#059669',
-          border: '#047857',
-          icon: '🏁',
-          title: '起点 (GO)',
-          tag: '环形棋盘起跑线 · 薪水补给站',
-        };
-      case 'JAIL':
-        return {
-          bg: '#475569',
-          border: '#334155',
-          icon: '⛓️',
-          title: '探监区 / 监狱 (JAIL)',
-          tag: '日常探监参观 / 违规服刑区域',
-        };
-      case 'FREE_PARKING':
-        return {
-          bg: '#0284c7',
-          border: '#0369a1',
-          icon: '🚗',
-          title: '免费停车场 (FREE PARKING)',
-          tag: '安全休整驿站 / 房规累计奖池',
-        };
-      case 'GO_TO_JAIL':
-        return {
-          bg: '#dc2626',
-          border: '#b91c1c',
-          icon: '👮',
-          title: '前往监狱 (GO TO JAIL)',
-          tag: '强制立即逮捕 · 羁押押送',
-        };
-      default:
-        return {
-          bg: '#334155',
-          border: '#1e293b',
-          icon: 'ℹ️',
-          title: def.name,
-          tag: '地块规则说明',
-        };
-    }
-  };
-
-  const functionalTheme = isFunctional ? getFunctionalTheme() : null;
+  const theme = functionalTileTypes.has(def.type) ? functionalTileTheme : undefined;
 
   return (
-    <div
-      onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          onClose();
-        }
-      }}
-      className="fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in duration-150"
-    >
-      {/* 卡片主体：外框颜色采用地块色组颜色或功能格主题色 */}
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="rounded-3xl overflow-hidden shadow-2xl flex flex-col w-full max-w-[360px] border-4 transition-transform animate-in zoom-in-95 duration-200 relative"
-        style={{
-          borderColor: isFunctional
-            ? functionalTheme?.border
-            : palette?.bg || (def.type === 'UTILITY' ? '#0d9488' : '#2563eb'),
-          backgroundColor: '#eef2ff', // 浅蓝紫底色 (对齐图二)
-        }}
-      >
-        {/* 顶部色块条与大标题 (对齐图二) */}
-        <div
-          className="py-3.5 px-4 text-center relative shadow-sm flex items-center justify-center"
-          style={{
-            backgroundColor: isFunctional
-              ? functionalTheme?.bg
-              : palette?.bg || (def.type === 'UTILITY' ? '#0f766e' : '#1d4ed8'),
-          }}
-        >
-          <h2 className="text-2xl md:text-3xl font-black text-white tracking-wider drop-shadow-sm px-8 pointer-events-none select-none">
-            {isFunctional ? functionalTheme?.title : def.name}
-          </h2>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onClose();
-            }}
-            className="absolute top-2.5 right-3 z-30 w-8 h-8 rounded-full bg-black/25 hover:bg-black/45 active:scale-90 text-white font-black text-base flex items-center justify-center transition cursor-pointer shadow-sm hover:shadow"
-            aria-label="关闭弹窗"
-            title="关闭"
-          >
-            ✕
-          </button>
-        </div>
-
+    <DeedDialog label={def.name + '地块详情'} title={def.name} tile={def} theme={theme}
+      cardClass={theme ? 'property-card property-card-brief' : 'property-card'} onClose={onClose}>
         {/* 内部卡片内容 */}
-        <div className="p-4 flex flex-col gap-3 text-slate-800">
+        <div className="deed-body property-card-body p-4 flex flex-col gap-3 text-slate-800">
           {def.price!==undefined&&<div data-testid="deed-ownership" className="text-xs text-center text-slate-600 font-semibold">
-            {owner?`P${getPlayerShortBadge(owner)} 所有${owner.teamId?` · ${owner.teamId}队`:''}`:'无主地'}
+            {owner ? `【${playerLogLabel(owner)}】所有${owner.teamId ? ` · ${owner.teamId}队` : ''}` : '无主地'}
             {isMortgaged&&<span className="block mt-1 text-rose-700">建筑冻结 · 暂停收租 · 赎回 {formatCurrency(calculateUnmortgageCost(def,runtime))}</span>}
           </div>}
-          {/* 分支 1：功能格（起点、监狱、停车场、前往监狱）说明作用，不展示租金与抵押价格 */}
-          {isFunctional && (
-            <div className="flex flex-col gap-2.5 text-sm leading-relaxed text-slate-700">
-              <div className="text-xs font-bold px-2 py-1 bg-white/70 rounded-lg text-slate-600 border border-slate-200 shadow-xs flex items-center gap-1.5">
-                <span>{functionalTheme?.icon}</span>
-                <span>{functionalTheme?.tag}</span>
-              </div>
-
-              {def.type === 'GO' && (
-                <div className="flex flex-col gap-2 text-xs md:text-sm">
-                  <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl">
-                    <span className="font-black text-emerald-800">💰 薪资发放：</span>
-                    <span className="text-slate-700">
-                      每次顺时针绕行棋盘<b>经过或停留</b>在起点时，银行自动发放薪资{' '}
-                      <b className="text-emerald-700 text-base">{formatCurrency(engine.config.salaryAmount)}</b>。
-                    </span>
-                  </div>
-                  <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl">
-                    <span className="font-black text-amber-800">🎯 精准停靠奖励：</span>
-                    <span className="text-slate-700">
-                      若开启了“精准停留薪资翻倍”房规，棋子恰好<b>精确落入</b>本格时，可领取双倍薪资{' '}
-                      <b className="text-amber-700 text-base">{formatCurrency(engine.config.salaryAmount * 2)}</b>！
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-500 px-1">
-                    * 提示：被逮捕传送进监狱途中不经过起点，不领薪水。
-                  </div>
-                </div>
-              )}
-
-              {def.type === 'JAIL' && (
-                <div className="flex flex-col gap-2 text-xs md:text-sm">
-                  <div className="p-2.5 bg-slate-100 border border-slate-300 rounded-xl">
-                    <span className="font-black text-slate-800">🚶 探监参观：</span>
-                    <span className="text-slate-700">
-                      正常移动停留在本格仅为探监，无需支付费用，下回合正常前行。
-                    </span>
-                  </div>
-                  <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl flex flex-col gap-1">
-                    <span className="font-black text-rose-800">🔒 服刑脱身规则（任选其一）：</span>
-                    <ul className="list-disc list-inside text-[11px] md:text-xs text-slate-700 flex flex-col gap-0.5">
-                      <li><b>掷出双数</b>：3回合内投出两枚相同点数，立即免费出狱并前行。</li>
-                      <li><b>支付保释金</b>：支付 <b className="text-rose-700">{formatCurrency(engine.config.bailCost)}</b> 保释金立即获得自由。</li>
-                      <li><b>出狱许可证</b>：使用机会/命运获得的出狱卡脱身。</li>
-                      <li><b>强制释放</b>：第3回合仍未出双数，强制支付 {formatCurrency(engine.config.bailCost)} 并按点数移动。</li>
-                    </ul>
-                  </div>
-                  <div className="text-[11px] text-slate-500 px-1">
-                    * 说明：{engine.config.jailRentCollection ? '当前房规允许在狱中收取租金。' : '当前房规禁止在狱中收取租金。'}
-                  </div>
-                </div>
-              )}
-
-              {def.type === 'FREE_PARKING' && (
-                <div className="flex flex-col gap-2 text-xs md:text-sm">
-                  <div className="p-2.5 bg-sky-50 border border-sky-200 rounded-xl">
-                    <span className="font-black text-sky-800">☕ 安全休整区：</span>
-                    <span className="text-slate-700">
-                      官方经典规则下，免费停车场为安全休息格，停留在此不发生任何罚款或强制事件。
-                    </span>
-                  </div>
-                  <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl">
-                    <span className="font-black text-amber-800">🏆 房规累计奖池：</span>
-                    <span className="text-slate-700">
-                      若开启了“免费停车场累计奖池”房规，玩家缴纳的税金及向银行缴纳的卡牌罚款将汇入中央奖池；<b>首位精确停留在本格的幸运玩家将全额赢取所有奖池奖金</b>！
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {def.type === 'GO_TO_JAIL' && (
-                <div className="flex flex-col gap-2 text-xs md:text-sm">
-                  <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl">
-                    <span className="font-black text-rose-800">🚨 强制逮捕：</span>
-                    <span className="text-slate-700">
-                      一旦棋子停留在本格，玩家将被<b>立即羁押并强制传送至监狱</b>服刑区！
-                    </span>
-                  </div>
-                  <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl">
-                    <span className="font-black text-amber-800">🚫 不经过起点：</span>
-                    <span className="text-slate-700">
-                      直接传送入狱，不计入经过起点，<b>不能领取 $200 薪资</b>。
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-500 px-1">
-                    * 落入此格后本回合行动立即强制结束，即便此前投出双数也无法继续行动。
-                  </div>
-                </div>
-              )}
+          {theme && (
+            <div className="deed-notes rounded-xl border border-slate-300 bg-white/80 p-3 text-sm">
+              {def.type === 'GO' && <p>前进经过或到达起点，领取 {formatCurrency(engine.config.salaryAmount)}。
+                {engine.config.doubleSalaryOnGo && <>精确到达领取 {formatCurrency(engine.config.salaryAmount * 2)}。</>}</p>}
+              {def.type === 'JAIL' && <>
+                <p>探监可正常行动。入狱后可掷双数、付保释金或用已有出狱卡离开。</p>
+                <p>第三回合仍未掷出双数，付 {formatCurrency(engine.config.bailCost)} 后前进。</p>
+              </>}
+              {def.type === 'FREE_PARKING' && <p>停在这里期间暂停收租。
+                {engine.config.freeParkingPool && <>到达时领取停车奖池。</>}</p>}
+              {def.type === 'GO_TO_JAIL' && <p>立即入狱，跳过起点薪资。</p>}
+              {def.type === 'CHANCE' && <p>停在这里时抽一张机会卡。可能获得奖金、支付款项，或移动棋子。</p>}
+              {def.type === 'CHEST' && <p>停在这里时抽一张命运卡。可能获得收入、支付费用，或移动棋子。</p>}
             </div>
           )}
 
           {/* 分支 2：普通地产与交通/公共事业 (对齐图二) */}
-          {!isFunctional && (
+          {!theme && (
             <>
               {/* 顶部说明与“租金”表头 */}
-              <div className="flex items-end justify-between px-1 pb-1 border-b border-slate-300">
+              <div className="deed-rent-heading flex items-end justify-between px-1 pb-1 border-b border-slate-300">
                 <span className="text-[12px] text-slate-500 font-semibold leading-tight max-w-[190px]">
                   {def.type === 'PROPERTY'
                     ? '拥有所有同一色地块时，租金翻倍'
@@ -293,7 +114,7 @@ export const PropertyModal: React.FC<PropertyModalProps> = ({
 
               {/* 租金等级列表 (普通地产：阶梯 0 ~ 5) */}
               {def.type === 'PROPERTY' && def.rentTiers && (
-                <div className="flex flex-col gap-1.5 py-1">
+                <div className="deed-rent-table flex flex-col gap-1.5 py-1">
                   {/* 0 栋 (空地) */}
                   <div
                     className={`flex items-center justify-between px-2 py-1 rounded-xl transition ${
@@ -416,7 +237,7 @@ export const PropertyModal: React.FC<PropertyModalProps> = ({
 
               {/* 火车站特殊显示 */}
               {def.type === 'AIRPORT' && (
-                <div className="flex flex-col gap-1.5 py-1 text-sm font-bold text-slate-700">
+                <div className="deed-rent-table flex flex-col gap-1.5 py-1 text-sm font-bold text-slate-700">
                   <div className="flex justify-between py-1"><span>拥有 1 座火车站</span><span>$25</span></div>
                   <div className="flex justify-between py-1"><span>拥有 2 座火车站</span><span>$50</span></div>
                   <div className="flex justify-between py-1"><span>拥有 3 座火车站</span><span>$100</span></div>
@@ -426,7 +247,7 @@ export const PropertyModal: React.FC<PropertyModalProps> = ({
 
               {/* 公共事业特殊显示 (自来水公司 / 电力公司) */}
               {def.type === 'UTILITY' && (
-                <div className="flex flex-col gap-2 py-1.5 text-xs md:text-sm font-bold text-slate-700">
+                <div className="deed-rent-table flex flex-col gap-2 py-1.5 text-xs md:text-sm font-bold text-slate-700">
                   <div className="p-2 bg-white/70 rounded-xl border border-slate-200 flex justify-between items-center">
                     <span>拥有 1 处公共事业</span>
                     <span className="text-teal-700 font-black">点数和 × 4</span>
@@ -442,7 +263,7 @@ export const PropertyModal: React.FC<PropertyModalProps> = ({
               )}
 
               {/* 最下方抵押金额 (对齐图二：“抵押价格 $80”) */}
-              <div className="pt-2 border-t border-slate-300 text-center">
+              <div className="deed-mortgage pt-2 border-t border-slate-300 text-center">
                 <span className="text-base font-extrabold text-slate-600 tracking-wide">
                   抵押价格 {formatCurrency(mortgagePrice)}
                 </span>
@@ -453,19 +274,7 @@ export const PropertyModal: React.FC<PropertyModalProps> = ({
             </>
           )}
 
-          {/* 返回按钮 */}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onClose();
-            }}
-            className="w-full mt-1 py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 active:scale-[0.98] text-white font-black text-sm shadow transition cursor-pointer"
-          >
-            返回棋盘
-          </button>
         </div>
-      </div>
-    </div>
+    </DeedDialog>
   );
 };

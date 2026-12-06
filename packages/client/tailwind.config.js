@@ -3,6 +3,7 @@ export default {
   content: [
     "./index.html",
     "./src/**/*.{js,ts,jsx,tsx}",
+    ...(process.env.NODE_ENV === 'production' ? ['!./src/sample/**', '!./src/design/**'] : []),
   ],
   theme: {
     extend: {

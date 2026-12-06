@@ -16,9 +16,9 @@ console.log('🧪 Testing Phase 3.5 UI Review Fixes...');
   assert.strictEqual(formatActionLogMessage(rawMsg), '【玩家 1】顺时针经过起点(GO)，领取定期薪资 $200。');
 
   const commaMsg = '【玩家 1】资产总计 1,000 元，支付 1600000。';
-  assert.strictEqual(formatActionLogMessage(commaMsg), '【玩家 1】资产总计 $0.1 元，支付 $160。');
+  assert.strictEqual(formatActionLogMessage(commaMsg), '【玩家 1】资产总计 $0 元，支付 $160。');
   assert.strictEqual(formatActionLogMessage('现金 $1000000，收入 1,000,000。'), '现金 $100，收入 $100。');
-  assert.strictEqual(formatActionLogMessage('竞拍金额 65000。'), '竞拍金额 $6.5。');
+  assert.strictEqual(formatActionLogMessage('竞拍金额 65000。'), '竞拍金额 $7。');
 
   // 验证默认 2 名玩家
   assert.strictEqual(DEFAULT_GAME_CONFIG.playerCount, 2);

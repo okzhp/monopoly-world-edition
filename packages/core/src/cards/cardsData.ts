@@ -1,273 +1,62 @@
-import { CardDefinition } from '../types/index.js';
+import type { CardDefinition, CardDeckType } from '../types/index.js';
 
-/**
- * 16 张机会卡 (Chance Cards)
- */
+function moneyCards(
+  deck: CardDeckType,
+  group: string,
+  title: string,
+  action: 'PAY_MONEY' | 'COLLECT_MONEY' | 'PAY_TO_PLAYERS' | 'COLLECT_FROM_PLAYERS',
+  amounts: readonly number[],
+): CardDefinition[] {
+  return amounts.map((amount, index) => ({
+    id: `${deck}_${group}_${index + 1}`,
+    deck,
+    title,
+    description: `${title} ${amount}`,
+    action,
+    amount: amount * 10_000,
+  }));
+}
+
+function movementCards(
+  deck: CardDeckType,
+  direction: 'forward' | 'back',
+  distances: readonly number[],
+  targets: readonly { id: number; name: string }[],
+): CardDefinition[] {
+  const forward = direction === 'forward';
+  const verb = forward ? '前进' : '后退';
+  return [
+    ...distances.map((steps): CardDefinition => ({
+      id: `${deck}_${direction}_${steps}`, deck, title: verb,
+      description: `${verb} ${steps} 格`,
+      action: forward ? 'ADVANCE_SPACES' : 'GO_BACK_SPACES', steps,
+    })),
+    ...targets.map(({ id, name }): CardDefinition => ({
+      id: `${deck}_${direction}_to_${id}`, deck, title: verb,
+      description: `${verb}到${name}`,
+      action: forward ? 'ADVANCE_TO' : 'GO_BACK_TO', targetTileId: id,
+    })),
+  ];
+}
+
+const go = { id: 0, name: '起点' };
+const parking = { id: 20, name: '停车场' };
+
 export const CHANCE_CARDS: readonly CardDefinition[] = [
-  {
-    id: 'chance_advance_go',
-    deck: 'CHANCE',
-    title: '直达起点',
-    description: '前进至起点(GO)，领取定期薪资。',
-    action: 'ADVANCE_TO',
-    targetTileId: 0,
-    collectSalaryIfPassGo: true,
-  },
-  {
-    id: 'chance_advance_tokyo',
-    deck: 'CHANCE',
-    title: '进军巴黎',
-    description: '前往巴黎(21)。若经过起点，领取薪水。',
-    action: 'ADVANCE_TO',
-    targetTileId: 21,
-    collectSalaryIfPassGo: true,
-  },
-  {
-    id: 'chance_advance_london',
-    deck: 'CHANCE',
-    title: '直飞新加坡',
-    description: '前往新加坡(14)。若经过起点，领取薪水。',
-    action: 'ADVANCE_TO',
-    targetTileId: 14,
-    collectSalaryIfPassGo: true,
-  },
-  {
-    id: 'chance_advance_beijing',
-    deck: 'CHANCE',
-    title: '探访孟买',
-    description: '前往孟买(8)。若经过起点，领取薪水。',
-    action: 'ADVANCE_TO',
-    targetTileId: 8,
-    collectSalaryIfPassGo: true,
-  },
-  {
-    id: 'chance_advance_singapore',
-    deck: 'CHANCE',
-    title: '直达北京',
-    description: '前往北京(39)。若经过起点，领取薪水。',
-    action: 'ADVANCE_TO',
-    targetTileId: 39,
-    collectSalaryIfPassGo: true,
-  },
-  {
-    id: 'chance_advance_airport',
-    deck: 'CHANCE',
-    title: '搭乘火车',
-    description: '前进至顺时针方向最近的火车站。若经过起点，领取薪水。',
-    action: 'ADVANCE_NEAREST_AIRPORT',
-    collectSalaryIfPassGo: true,
-  },
-  {
-    id: 'chance_advance_utility',
-    deck: 'CHANCE',
-    title: '巡视公用事业',
-    description: '前进至顺时针方向最近的公用设施。若经过起点，领取薪水。',
-    action: 'ADVANCE_NEAREST_UTILITY',
-    collectSalaryIfPassGo: true,
-  },
-  {
-    id: 'chance_bank_dividend',
-    deck: 'CHANCE',
-    title: '银行分红',
-    description: '银行向你支付投资分红 500,000。',
-    action: 'COLLECT_MONEY',
-    amount: 500_000,
-  },
-  {
-    id: 'chance_jail_free',
-    deck: 'CHANCE',
-    title: '出狱许可证',
-    description: '保留此卡直至需要，或在入狱时使用以免费获释。',
-    action: 'GET_OUT_OF_JAIL_FREE',
-  },
-  {
-    id: 'chance_go_back_3',
-    deck: 'CHANCE',
-    title: '迷失方向',
-    description: '倒退 3 格。',
-    action: 'GO_BACK_SPACES',
-    steps: 3,
-  },
-  {
-    id: 'chance_go_to_jail',
-    deck: 'CHANCE',
-    title: '立即入狱',
-    description: '直接前往监狱服刑，不经过起点，不领薪水。',
-    action: 'GO_TO_JAIL',
-  },
-  {
-    id: 'chance_repairs',
-    deck: 'CHANCE',
-    title: '物业全面维护',
-    description: '物业维护：每栋房屋支付 150,000，每座地标大厦支付 600,000。',
-    action: 'PROPERTY_REPAIRS',
-    houseAmount: 150_000,
-    hotelAmount: 600_000,
-  },
-  {
-    id: 'chance_speeding_fine',
-    deck: 'CHANCE',
-    title: '超速罚单',
-    description: '缴纳交通违章罚款 150,000。',
-    action: 'PAY_MONEY',
-    amount: 150_000,
-  },
-  {
-    id: 'chance_pay_players',
-    deck: 'CHANCE',
-    title: '当选商会会长',
-    description: '答谢商界同仁，向其他每位玩家支付 250,000。',
-    action: 'PAY_TO_PLAYERS',
-    amount: 250_000,
-  },
-  {
-    id: 'chance_building_loan',
-    deck: 'CHANCE',
-    title: '建设贷款到期获利',
-    description: '房地产投资基金清算，获得收益 1,000,000。',
-    action: 'COLLECT_MONEY',
-    amount: 1_000_000,
-  },
-  {
-    id: 'chance_crossword_winner',
-    deck: 'CHANCE',
-    title: '跨国竞赛夺冠',
-    description: '赢得全球商业智慧挑战赛奖金 750,000。',
-    action: 'COLLECT_MONEY',
-    amount: 750_000,
-  },
+  ...moneyCards('CHANCE', 'pay_players', '付给其他玩家每人', 'PAY_TO_PLAYERS', [20, 30, 50, 100]),
+  ...moneyCards('CHANCE', 'collect_players', '向其他玩家每人收取', 'COLLECT_FROM_PLAYERS', [20, 30, 50, 100]),
+  ...moneyCards('CHANCE', 'bonus', '获得奖金', 'COLLECT_MONEY', [100, 100, 100, 80, 50, 20]),
+  ...moneyCards('CHANCE', 'fine', '超速罚款', 'PAY_MONEY', [100, 100, 150]),
+  ...movementCards('CHANCE', 'back', [4, 8], [go]),
+  ...movementCards('CHANCE', 'forward', [4, 8], [go]),
 ];
 
-/**
- * 16 张命运卡 (Community Chest Cards)
- */
 export const COMMUNITY_CHEST_CARDS: readonly CardDefinition[] = [
-  {
-    id: 'chest_advance_go',
-    deck: 'COMMUNITY_CHEST',
-    title: '直达起点',
-    description: '前进至起点(GO)，领取定期薪资。',
-    action: 'ADVANCE_TO',
-    targetTileId: 0,
-    collectSalaryIfPassGo: true,
-  },
-  {
-    id: 'chest_bank_error',
-    deck: 'COMMUNITY_CHEST',
-    title: '银行对账获益',
-    description: '银行对账补发差额 1,000,000。',
-    action: 'COLLECT_MONEY',
-    amount: 1_000_000,
-  },
-  {
-    id: 'chest_doctor_fee',
-    deck: 'COMMUNITY_CHEST',
-    title: '私人医生诊疗费',
-    description: '支付私人医生年度体检与医疗费用 500,000。',
-    action: 'PAY_MONEY',
-    amount: 500_000,
-  },
-  {
-    id: 'chest_stock_sale',
-    deck: 'COMMUNITY_CHEST',
-    title: '转让优质股票',
-    description: '出售持有的科技创新股，变现收入 500,000。',
-    action: 'COLLECT_MONEY',
-    amount: 500_000,
-  },
-  {
-    id: 'chest_jail_free',
-    deck: 'COMMUNITY_CHEST',
-    title: '出狱许可证',
-    description: '保留此卡直至需要，或在入狱时使用以免费获释。',
-    action: 'GET_OUT_OF_JAIL_FREE',
-  },
-  {
-    id: 'chest_go_to_jail',
-    deck: 'COMMUNITY_CHEST',
-    title: '立即入狱',
-    description: '直接前往监狱服刑，不经过起点，不领薪水。',
-    action: 'GO_TO_JAIL',
-  },
-  {
-    id: 'chest_opera_night',
-    deck: 'COMMUNITY_CHEST',
-    title: '尊享歌剧之夜',
-    description: '歌剧晚会，向其他每位玩家收取门票 200,000。',
-    action: 'COLLECT_FROM_PLAYERS',
-    amount: 200_000,
-  },
-  {
-    id: 'chest_holiday_fund',
-    deck: 'COMMUNITY_CHEST',
-    title: '假日基金到期',
-    description: '假日储蓄到期，领取收益 750,000。',
-    action: 'COLLECT_MONEY',
-    amount: 750_000,
-  },
-  {
-    id: 'chest_tax_refund',
-    deck: 'COMMUNITY_CHEST',
-    title: '退税到账',
-    description: '收到海外所得税退税支票 200,000。',
-    action: 'COLLECT_MONEY',
-    amount: 200_000,
-  },
-  {
-    id: 'chest_birthday',
-    deck: 'COMMUNITY_CHEST',
-    title: '生日礼金',
-    description: '今天是你的生日，向其他每位玩家收取贺礼 100,000。',
-    action: 'COLLECT_FROM_PLAYERS',
-    amount: 100_000,
-  },
-  {
-    id: 'chest_life_insurance',
-    deck: 'COMMUNITY_CHEST',
-    title: '人寿保险到期',
-    description: '保险满期给付，获得 750,000。',
-    action: 'COLLECT_MONEY',
-    amount: 750_000,
-  },
-  {
-    id: 'chest_hospital_fees',
-    deck: 'COMMUNITY_CHEST',
-    title: '海外医疗开销',
-    description: '支付海外医院账单 750,000。',
-    action: 'PAY_MONEY',
-    amount: 750_000,
-  },
-  {
-    id: 'chest_school_fees',
-    deck: 'COMMUNITY_CHEST',
-    title: '常春藤学费',
-    description: '支付国际商学院进修学费 400,000。',
-    action: 'PAY_MONEY',
-    amount: 400_000,
-  },
-  {
-    id: 'chest_consultancy',
-    deck: 'COMMUNITY_CHEST',
-    title: '咨询专家服务费',
-    description: '为跨国企业提供战略咨询，获得报酬 250,000。',
-    action: 'COLLECT_MONEY',
-    amount: 250_000,
-  },
-  {
-    id: 'chest_street_repairs',
-    deck: 'COMMUNITY_CHEST',
-    title: '街区环境翻新',
-    description: '街区环境翻新：每栋房屋支付 200,000，每座地标大厦支付 800,000。',
-    action: 'PROPERTY_REPAIRS',
-    houseAmount: 200_000,
-    hotelAmount: 800_000,
-  },
-  {
-    id: 'chest_beauty_contest',
-    deck: 'COMMUNITY_CHEST',
-    title: '环球旅行家评选季军',
-    description: '在环球旅行家风采大赛中荣获第三名，赢得奖金 100,000。',
-    action: 'COLLECT_MONEY',
-    amount: 100_000,
-  },
+  ...moneyCards('COMMUNITY_CHEST', 'work', '工作努力，奖励', 'COLLECT_MONEY', [100, 80, 50]),
+  ...moneyCards('COMMUNITY_CHEST', 'interest', '银行利息', 'COLLECT_MONEY', [100, 80, 50]),
+  ...moneyCards('COMMUNITY_CHEST', 'lottery', '彩票中奖', 'COLLECT_MONEY', [100, 80, 50]),
+  ...moneyCards('COMMUNITY_CHEST', 'loss', '股市投资亏损', 'PAY_MONEY', [20, 50, 80, 100, 150]),
+  ...moneyCards('COMMUNITY_CHEST', 'fine', '超速罚款', 'PAY_MONEY', [150, 100, 80]),
+  ...movementCards('COMMUNITY_CHEST', 'back', [2, 5, 10], [go, parking]),
+  ...movementCards('COMMUNITY_CHEST', 'forward', [2, 5, 10], [go, parking]),
 ];

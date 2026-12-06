@@ -1,3 +1,6 @@
+import { roundDisplayMoney } from '@monopoly/protocol';
+import { DEFAULT_GAME_COLORS, makeColorGroupPalette } from '../theme/gameColors.js';
+
 export interface BoardTileRect {
   id: number;
   x: number;
@@ -19,16 +22,7 @@ export const FIXED_BOARD_SIZE = Object.freeze({
   height: FIXED_BOARD_HEIGHT,
 });
 
-export const COLOR_GROUP_PALETTE: Record<string, { bg: string; border: string; text: string }> = {
-  BROWN: { bg: '#8B4513', border: '#a0522d', text: '#ffffff' },
-  LIGHT_BLUE: { bg: '#38bdf8', border: '#0284c7', text: '#0f172a' },
-  PINK: { bg: '#ec4899', border: '#be185d', text: '#ffffff' },
-  ORANGE: { bg: '#f97316', border: '#c2410c', text: '#ffffff' },
-  RED: { bg: '#ef4444', border: '#b91c1c', text: '#ffffff' },
-  YELLOW: { bg: '#eab308', border: '#a16207', text: '#0f172a' },
-  GREEN: { bg: '#22c55e', border: '#15803d', text: '#ffffff' },
-  DARK_BLUE: { bg: '#2563eb', border: '#1d4ed8', text: '#ffffff' },
-};
+export const COLOR_GROUP_PALETTE = makeColorGroupPalette(DEFAULT_GAME_COLORS);
 
 /**
  * 计算 40 格棋盘所有地块在画布中的矩形区域与坐标
@@ -88,9 +82,9 @@ export function getTileCenter(rect: BoardTileRect) {
 
 /** The sprite's bottom is its ground contact; reserve space below for its badge. */
 export function getTokenPlacement(rect: BoardTileRect, slot=0, occupants=1) {
-  const scale=occupants>1?.74:1;
+  const scale=occupants>2?.74:1;
   const width=54*scale,height=62*scale;
-  const center=getTileCenter(rect),{dx,dy}=getTokenOffset(slot,occupants,16);
+  const center=getTileCenter(rect),{dx,dy}=getTokenOffset(slot,occupants,occupants===2?30:16);
   const x=Math.max(rect.x+width/2+2,Math.min(rect.x+rect.width-width/2-2,center.x+dx));
   const y=Math.max(rect.y+height+2,Math.min(rect.y+rect.height-13,center.y+height*.3+dy));
   return {x,y,width,height,scale};
@@ -99,21 +93,19 @@ export function getTokenPlacement(rect: BoardTileRect, slot=0, occupants=1) {
 /** Outer-edge ownership stays inside the deed, separate from the inner group band. */
 export function getOwnershipMarkLayout(rect:BoardTileRect){
   const {x,y,width:w,height:h,side}=rect;
-  const strip=side==='TOP'?{x:x+4,y:y+1,width:w-8,height:3}:
-    side==='LEFT'?{x:x+1,y:y+4,width:3,height:h-8}:
-    side==='RIGHT'?{x:x+w-4,y:y+4,width:3,height:h-8}:
-    {x:x+4,y:y+h-4,width:w-8,height:3};
-  const badge={x:side==='LEFT'?x+6:x+w-30,y:side==='BOTTOM'?y+h-23:y+6,width:24,height:16};
-  return {strip,badge};
+  const thickness = 10;
+  const strip=side==='TOP'?{x:x+4,y:y+1,width:w-8,height:thickness}:
+    side==='LEFT'?{x:x+1,y:y+4,width:thickness,height:h-8}:
+    side==='RIGHT'?{x:x+w-thickness-1,y:y+4,width:thickness,height:h-8}:
+    {x:x+4,y:y+h-thickness-1,width:w-8,height:thickness};
+  return { strip };
 }
 
 /**
- * 统一金额口径：引擎整数 / 10000，无千分位，最多两位小数；如 8000000 → $800。
+ * 显示金额四舍五入到整数。编辑金额的换算保留引擎精度。
  */
 export function formatCurrency(amount: number): string {
-  const val = amount / 10_000;
-  const str = Number.isInteger(val) ? String(val) : String(Number(val.toFixed(2)));
-  return `$${str}`;
+  return '$' + roundDisplayMoney(amount);
 }
 
 /**

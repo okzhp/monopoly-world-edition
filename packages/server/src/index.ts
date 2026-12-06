@@ -6,6 +6,7 @@ import { Server } from 'socket.io';
 import type { Command, Receipt } from '@monopoly/protocol';
 import { Store } from './store.js';
 import { RoomService } from './rooms.js';
+import { selectStaticEncoding } from './staticEncoding.js';
 
 function serveAudio(req: IncomingMessage, res: ServerResponse, file: string) {
   const size = statSync(file).size;
@@ -43,9 +44,13 @@ export async function startServer(options: { port?: number; host?: string; db?: 
       if (file !== staticRoot && !file.startsWith(staticRoot + sep)) { res.writeHead(403); res.end(); return; }
       try { if (!statSync(file).isFile()) file = resolve(staticRoot, 'index.html'); } catch { file = resolve(staticRoot, 'index.html'); }
       res.setHeader('Content-Type', contentTypes[extname(file)] ?? 'application/octet-stream');
-      res.setHeader('Cache-Control', extname(file) === '.html' ? 'no-cache' : 'public, max-age=3600');
+      res.setHeader('Cache-Control', extname(file) === '.html' ? 'no-cache' : path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'public, max-age=3600');
       if (extname(file) === '.mp3') { serveAudio(req, res, file); return; }
-      const bytes = readFileSync(file);
+      const selected = selectStaticEncoding(file, req.headers['accept-encoding']);
+      res.setHeader('Vary', 'Accept-Encoding');
+      if (selected.encoding) res.setHeader('Content-Encoding', selected.encoding);
+      const bytes = readFileSync(selected.file);
+      res.setHeader('Content-Length', bytes.length);
       res.end(req.method === 'HEAD' ? undefined : bytes);
     } catch { res.writeHead(404); res.end('请先运行 npm run build'); }
   });
@@ -108,9 +113,9 @@ export async function startServer(options: { port?: number; host?: string; db?: 
   const timer = setInterval(() => { try { service.tick(); } catch (error) { console.error('Room tick failed:', error); } }, 100);
   const checkpoint = setInterval(() => { try { for (const room of service.rooms.values()) if (room.state.phase !== 'CLOSED') service.checkpoint(room); } catch (error) { console.error('Checkpoint failed:', error); } }, 2000);
   const sweep = setInterval(() => { const now = Date.now(); for (const [key, r] of rates) if (now - r.start > 120_000) rates.delete(key); }, 60_000);
-  await new Promise<void>(resolveListen => http.listen(options.port ?? Number(process.env.PORT ?? 3001), options.host ?? process.env.HOST ?? '0.0.0.0', resolveListen));
+  await new Promise<void>(resolveListen => http.listen(options.port ?? Number(process.env.PORT ?? 4001), options.host ?? process.env.HOST ?? '0.0.0.0', resolveListen));
   const address = http.address();
-  return { io, http, store, service, port: typeof address === 'object' && address ? address.port : 3001,
+  return { io, http, store, service, port: typeof address === 'object' && address ? address.port : 4001,
     close: async () => { clearInterval(timer); clearInterval(checkpoint); clearInterval(sweep); for (const room of service.rooms.values()) service.checkpoint(room); await new Promise<void>(done => io.close(() => done())); store.close(); },
   };
 }

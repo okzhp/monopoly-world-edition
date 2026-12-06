@@ -188,7 +188,7 @@ runTest('BUG-03: 抵押后计算 calculateTotalAsset 净资产不虚增', () => 
 // ========================================================
 // 4. BUG-04: 出狱许可证生命周期与牌堆精准溯源归还
 // ========================================================
-runTest('BUG-04: 出狱许可证抽得、持有与使用后归还原牌堆，牌堆计数无污染与漂移', () => {
+runTest('BUG-04: 旧版出狱许可证仍可使用且消耗后不进入新版牌堆', () => {
   const engine = new MonopolyEngine(
     [
       { id: 'p1', name: '阿尔法' },
@@ -201,8 +201,8 @@ runTest('BUG-04: 出狱许可证抽得、持有与使用后归还原牌堆，牌
   const p1 = engine.getPlayer('p1')!;
 
   const status0 = engine.cardDeck.getDeckStatus();
-  assert.strictEqual(status0.chanceRemaining + status0.chanceDiscarded, 16);
-  assert.strictEqual(status0.chestRemaining + status0.chestDiscarded, 16);
+  assert.strictEqual(status0.chanceRemaining + status0.chanceDiscarded, 23);
+  assert.strictEqual(status0.chestRemaining + status0.chestDiscarded, 27);
 
   // 模拟从 COMMUNITY_CHEST 抽得出狱许可证
   const chestCard: CardDefinition = {
@@ -231,10 +231,10 @@ runTest('BUG-04: 出狱许可证抽得、持有与使用后归还原牌堆，牌
   assert.strictEqual(p1.inJail, false);
   assert.strictEqual(p1.getOutOfJailCards, 0);
 
-  // 检查牌堆：必须精准归还至 COMMUNITY_CHEST 弃牌堆，CHANCE 牌堆分毫不动
+  // 旧版出狱卡可继续使用，使用后不进入新版牌堆
   const status1 = engine.cardDeck.getDeckStatus();
-  assert.strictEqual(status1.chanceRemaining + status1.chanceDiscarded, 16);
-  assert.strictEqual(status1.chestRemaining + status1.chestDiscarded, 17, '归还一张卡至箱子弃牌堆');
+  assert.strictEqual(status1.chanceRemaining + status1.chanceDiscarded, 23);
+  assert.strictEqual(status1.chestRemaining + status1.chestDiscarded, 27);
 });
 
 // ========================================================
@@ -431,9 +431,9 @@ runTest('BUG-09: ADVANCE_NEAREST_UTILITY 落点为他人已拥有公用设施时
 });
 
 // ========================================================
-// 10. BUG-10: 全局 32 房 / 12 地标大厦库存短缺限制
+// 10. 全局建筑库存不再限制加盖
 // ========================================================
-runTest('BUG-10: 房屋加盖受全局 32 栋普通房屋与 12 座地标大厦库存硬上限限制', () => {
+runTest('房屋加盖不受全局建筑数量限制', () => {
   const engine = new MonopolyEngine(
     [
       { id: 'p1', name: '阿尔法' },
@@ -458,10 +458,11 @@ runTest('BUG-10: 房屋加盖受全局 32 栋普通房屋与 12 座地标大厦�
 
   assert.strictEqual(engine.getTotalBuiltHouses(), 32);
 
-  // 此时 p1 试图在开罗加盖第 1 栋房屋，因库存耗尽应被拒绝
+  // 全场已有32栋房屋时，开罗仍可继续加盖
   const buildCheck = engine.canBuildHouse('p1', 1);
-  assert.strictEqual(buildCheck.success, false);
-  assert.ok(buildCheck.message.includes('售罄') || buildCheck.message.includes('上限 32'));
+  assert.strictEqual(buildCheck.success, true);
+  assert.strictEqual(engine.buildHouse(1).success, true);
+  assert.strictEqual(engine.getTotalBuiltHouses(), 33);
 });
 
 // ========================================================

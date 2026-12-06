@@ -44,6 +44,8 @@ export interface EngineInitPlayer {
 
 export interface GameStateSnapshot {
   round: number;
+  startedAt?: number;
+  endedAt?: number;
   currentTurnIndex: number;
   currentPlayerId: string;
   turnPhase: TurnPhase;
@@ -82,6 +84,8 @@ export class MonopolyEngine {
   private tiles: TileRuntimeState[] = [];
   private currentPlayerIndex: number = 0;
   private currentRound: number = 1;
+  private startedAt: number | undefined;
+  private endedAt: number | undefined;
   private turnPhase: TurnPhase = 'GAME_NOT_STARTED';
 
   private freeParkingPoolAmount: number = 0;
@@ -204,6 +208,8 @@ export class MonopolyEngine {
       data,
       timestamp: Date.now(),
     };
+    if (type === 'GAME_START') this.startedAt = event.timestamp;
+    if (type === 'GAME_OVER') this.endedAt = event.timestamp;
     this.eventHistory.push(event);
     for (const listener of this.listeners) {
       try {
@@ -281,27 +287,11 @@ export class MonopolyEngine {
       return roll;
     }
 
-    // 2. 正常玩家连续 3 次掷出双数 -> 直接进监狱超速羁押！
-    if (roll.isDoubles) {
-      this.consecutiveDoubles = roll.consecutiveDoubles;
-      if (this.consecutiveDoubles >= 3) {
-        this.emit('SENT_TO_JAIL', `【${player.name}】连续 3 次掷出双数超速，直接被逮捕送入监狱！`, {
-          reason: 'TRIPLE_DOUBLES',
-        });
-        this.sendPlayerToJail(player);
-        this.consecutiveDoubles = 0;
-        this.mustRollAgain = false;
-        this.turnPhase = 'ACTIONS_ALLOWED';
-        return roll;
-      }
-      this.mustRollAgain = true;
-    } else {
-      this.consecutiveDoubles = 0;
-      this.mustRollAgain = false;
-    }
+    this.consecutiveDoubles = roll.consecutiveDoubles;
+    this.mustRollAgain = roll.isDoubles;
 
     // 3. 正常行进
-    this.executePlayerMove(player, roll.total, roll.total);
+    this.executePlayerMove(player, roll.total, roll.total, true);
     return roll;
   }
 
@@ -320,7 +310,7 @@ export class MonopolyEngine {
         reason: 'DOUBLES_ROLLED',
       });
 
-      this.executePlayerMove(player, roll.total, roll.total);
+      this.executePlayerMove(player, roll.total, roll.total, true);
     } else {
       // 未投出双数
       player.jailTurns += 1;
@@ -347,7 +337,7 @@ export class MonopolyEngine {
 
         if (!player.isBankrupt && this.turnPhase !== 'BANKRUPTCY_CLEARING') {
           this.pendingMoveAfterDebtClear = null;
-          this.executePlayerMove(player, roll.total, roll.total);
+          this.executePlayerMove(player, roll.total, roll.total, true);
         }
       } else {
         // 继续服刑
@@ -424,7 +414,7 @@ export class MonopolyEngine {
     player.jailTurns = 0;
 
     // 修复 BUG-04：归还原牌堆（CHANCE 或 COMMUNITY_CHEST）原卡
-    this.cardDeck.returnCard(returnedCard);
+    this.cardDeck.returnJailCard(returnedCard);
 
     this.emit('OUT_OF_JAIL', `【${player.name}】使用了【出狱许可证】，立即无罪释放！`, {
       reason: 'USED_CARD',
@@ -436,30 +426,31 @@ export class MonopolyEngine {
   /**
    * 执行玩家棋子在棋盘上的顺时针移动
    */
-  private executePlayerMove(player: PlayerState, steps: number, diceSum: number): void {
+  private executePlayerMove(player: PlayerState, steps: number, diceSum: number, fromDice = false): void {
     this.turnPhase = 'MOVING';
 
     const oldPos = player.position;
-    const newPos = (oldPos + steps) % 40;
+    const newPos = (oldPos + steps + 40) % 40;
     const passedGo = oldPos + steps >= 40;
+    const doubleSalary = newPos === 0 && this.config.doubleSalaryOnGo;
+    const salary = passedGo ? this.config.salaryAmount * (doubleSalary ? 2 : 1) : 0;
 
     player.position = newPos;
 
-    this.emit('PLAYER_MOVE', `【${player.name}】前进了 ${steps} 格，从 [${oldPos}] 移动到 [${newPos}: ${getTile(newPos).name}]。`, {
+    const direction = steps < 0 ? '后退' : '前进';
+    this.emit('PLAYER_MOVE', `【${player.name}】${direction}到${getTile(newPos).name}。`, {
       playerId: player.id,
       from: oldPos,
       to: newPos,
       steps,
       passedGo,
+      salary,
+      fromDice,
     });
 
     // 经过起点发薪结算
     if (passedGo) {
-      let salary = this.config.salaryAmount;
-      const isExactGoLanding = newPos === 0;
-
-      if (isExactGoLanding && this.config.doubleSalaryOnGo) {
-        salary *= 2;
+      if (doubleSalary) {
         this.emit('PASS_GO', `【${player.name}】精准停留在起点(GO)！触发房规奖励，领取双倍薪水 ${salary}！`, {
           salary,
           exactLanding: true,
@@ -553,11 +544,11 @@ export class MonopolyEngine {
           const bonus = this.freeParkingPoolAmount;
           this.freeParkingPoolAmount = 0;
           player.cash += bonus;
-          this.emit('FREE_PARKING_COLLECTED', `🎉【${player.name}】停留在免费停车场，赢得累积奖池全部奖金 ${bonus}！`, {
+          this.emit('FREE_PARKING_COLLECTED', `🎉【${player.name}】停留在${tileDef.name}，赢得累积奖池全部奖金 ${bonus}！`, {
             bonus,
           });
         } else {
-          this.emit('LAND_ON_TILE', `【${player.name}】在免费停车场休息，暂无事件发生。`);
+          this.emit('LAND_ON_TILE', `【${player.name}】在${tileDef.name}休息，暂无事件发生。`);
         }
         this.turnPhase = 'ACTIONS_ALLOWED';
         break;
@@ -922,16 +913,23 @@ export class MonopolyEngine {
     // 计算实际应付租金
     const rentCalc = this.calculateRent(tileDef.id, diceSum);
     const rent = rentCalc.finalRent;
+    if (rent === 0) {
+      this.emit('RENT_PAID', rentCalc.multiplierReason, { tileId: tileDef.id, ownerId: owner.id, payerId: payer.id, rent });
+      return;
+    }
 
-    this.emit('RENT_PAID', `【${payer.name}】向地主【${owner.name}】支付【${tileDef.name}】租金 ${rent}（${rentCalc.multiplierReason}）。`, {
+    const paid = payer.cash >= rent;
+    if (paid) this.chargePlayerMoney(payer, rent, owner.id, 'RENT');
+    this.emit('RENT_PAID', `【${payer.name}】向地主【${owner.name}】${paid ? '支付' : '应付'}【${tileDef.name}】租金 ${rent}（${rentCalc.multiplierReason}）。`, {
       tileId: tileDef.id,
       ownerId: owner.id,
       payerId: payer.id,
       rent,
+      paid,
       calcDetails: rentCalc,
     });
 
-    this.chargePlayerMoney(payer, rent, owner.id, 'RENT');
+    if (!paid) this.chargePlayerMoney(payer, rent, owner.id, 'RENT');
   }
 
   /**
@@ -950,6 +948,9 @@ export class MonopolyEngine {
     if (!owner) {
       return { baseRent: 0, finalRent: 0, isFullColorSet: false, multiplierReason: '拥有者不存在' };
     }
+    if (getTile(owner.position).type === 'FREE_PARKING') {
+      return { baseRent: 0, finalRent: 0, isFullColorSet: false, multiplierReason: '地主停在停车场，本次免租' };
+    }
 
     // 1. 世界城市地产 (PROPERTY)
     if (tileDef.type === 'PROPERTY') {
@@ -964,12 +965,12 @@ export class MonopolyEngine {
 
       if (houses === 0) {
         if (isFullColorSet && !hasMortgagedInGroup) {
-          // 拥有全套同色组且无抵押，空地租金翻倍！
+          // 拥有全套同色组且无抵押，所有建筑等级的租金翻倍。
           return {
             baseRent,
             finalRent: baseRent * 2,
             isFullColorSet: true,
-            multiplierReason: '同色组全套集齐（空地租金翻倍）',
+            multiplierReason: '同色组全套集齐（租金翻倍）',
           };
         }
         return {
@@ -986,9 +987,9 @@ export class MonopolyEngine {
         const label = houses === 5 ? '地标大厦' : `${houses}栋房屋`;
         return {
           baseRent,
-          finalRent: houseRent,
+          finalRent: houseRent * (isFullColorSet && !hasMortgagedInGroup ? 2 : 1),
           isFullColorSet,
-          multiplierReason: `${label}阶梯租金`,
+          multiplierReason: `${label}阶梯租金${isFullColorSet && !hasMortgagedInGroup ? '（同色组全套集齐，租金翻倍）' : ''}`,
         };
       }
     }
@@ -1105,19 +1106,6 @@ export class MonopolyEngine {
       return { success: false, message: '该地产已达到最高级别（地标大厦），无法继续加盖' };
     }
 
-    // 修复 BUG-10：全局 32 房 / 12 地标短缺上限检查
-    if (tileRuntime.houses === 4) {
-      // 准备升级为地标大厦（消耗 1 座地标，退回 4 栋普通房屋给银行）
-      if (this.getTotalBuiltLandmarks() >= 12) {
-        return { success: false, message: '银行地标大厦库存已售罄（全局上限 12 座），暂时无法升级' };
-      }
-    } else {
-      // 准备加盖 1 栋普通房屋
-      if (this.getTotalBuiltHouses() >= 32) {
-        return { success: false, message: '银行房屋库存已售罄（全局上限 32 栋），暂时无法加盖' };
-      }
-    }
-
     // 4. 严格遵守均匀建造原则（Even Building）
     // 当前地块现有房屋数不能大于同色组任何其他地块的房屋数
     const minHousesInGroup = Math.min(...groupTiles.map((t) => this.tiles[t.id].houses));
@@ -1148,9 +1136,6 @@ export class MonopolyEngine {
       return false;
     }
 
-    if (tileRuntime.houses === 4 ? this.getTotalBuiltLandmarks() >= 12 : this.getTotalBuiltHouses() >= 32) {
-      return false;
-    }
     tileRuntime.houses += 1;
     const isHotel = tileRuntime.houses === 5;
     const levelText = isHotel ? '地标大厦' : `${tileRuntime.houses} 栋房屋`;
@@ -1243,11 +1228,6 @@ export class MonopolyEngine {
 
     if (tileRuntime.houses <= 0) {
       return { success: false, message: '该地产上没有可变卖的房屋或地标大厦' };
-    }
-
-    // A hotel returns to the bank and must be replaced by four actual houses.
-    if (tileRuntime.houses === 5 && this.getTotalBuiltHouses() + 4 > 32) {
-      return { success: false, message: '银行普通房屋库存不足4栋，暂时无法将地标大厦拆回4栋房屋' };
     }
 
     const colorGroup = tileDef.colorGroup;
@@ -1452,14 +1432,19 @@ export class MonopolyEngine {
 
   private executeCardAction(player: PlayerState, card: CardDefinition, diceSum: number): void {
     switch (card.action) {
-      case 'ADVANCE_TO': {
-        const targetId = card.targetTileId!;
-        let steps = targetId - player.position;
-        if (steps < 0) {
-          steps += 40;
-        }
-        this.executePlayerMove(player, steps, diceSum);
+      case 'ADVANCE_TO':
+      case 'GO_BACK_TO': {
+        const difference = card.targetTileId! - player.position;
+        const steps = card.action === 'ADVANCE_TO' ? (difference + 40) % 40 : -((40 - difference) % 40);
         this.cardDeck.returnCard(card);
+        this.executePlayerMove(player, steps, diceSum);
+        break;
+      }
+      case 'ADVANCE_SPACES':
+      case 'GO_BACK_SPACES': {
+        const steps = card.steps ?? 3;
+        this.cardDeck.returnCard(card);
+        this.executePlayerMove(player, card.action === 'ADVANCE_SPACES' ? steps : -steps, diceSum);
         break;
       }
 
@@ -1576,23 +1561,6 @@ export class MonopolyEngine {
         break;
       }
 
-      case 'GO_BACK_SPACES': {
-        const steps = card.steps ?? 3;
-        const oldPos = player.position;
-        let targetPos = oldPos - steps;
-        if (targetPos < 0) {
-          targetPos += 40;
-        }
-        player.position = targetPos;
-        this.emit('PLAYER_MOVE', `【${player.name}】后退 ${steps} 格至 [${targetPos}: ${getTile(targetPos).name}]。`, {
-          from: oldPos,
-          to: targetPos,
-          steps: -steps,
-        });
-        this.resolveTileLanding(player, targetPos, diceSum);
-        this.cardDeck.returnCard(card);
-        break;
-      }
     }
   }
 
@@ -1764,6 +1732,7 @@ export class MonopolyEngine {
     // 扣除债务人现金
     debtor.cash -= this.pendingDebt.amount;
 
+    let rentRecipientId: string | undefined;
     // 支付给债权人（修复 BUG-01）
     if (this.pendingDebt.creditorId === 'PLAYERS') {
       const otherPlayers = this.players.filter((p) => p.id !== debtor.id && !p.isBankrupt);
@@ -1777,6 +1746,7 @@ export class MonopolyEngine {
       const creditorPlayer = this.getPlayer(this.pendingDebt.creditorId);
       if (creditorPlayer && !creditorPlayer.isBankrupt) {
         creditorPlayer.cash += this.pendingDebt.amount;
+        if (this.pendingDebt.source === 'RENT') rentRecipientId = creditorPlayer.id;
       }
     }
 
@@ -1796,6 +1766,8 @@ export class MonopolyEngine {
         debtorId: debtor.id,
         amount: this.pendingDebt.amount,
         remainingCash: debtor.cash,
+        rentRecipientId,
+        tileId: rentRecipientId ? debtor.position : undefined,
       },
       debtor.id
     );
@@ -1845,6 +1817,30 @@ export class MonopolyEngine {
    * 债务人在债务清算中主动宣告破产
    */
   public bankrupt(): ActionResult {
+    return this.clearBankruptcy();
+  }
+
+  /** 本人回合或本人负债清算时，可主动投降退出对局。 */
+  public surrender(playerId: string = this.getCurrentPlayer().id): ActionResult {
+    const player = this.getPlayer(playerId);
+    if (!player || player.isBankrupt || this.isGameOver()) {
+      return { success: false, message: '玩家不存在、已淘汰或对局已结束' };
+    }
+    if (this.activeTrade || this.auctionState) {
+      return { success: false, message: '请先完成当前交易或拍卖，再投降' };
+    }
+    if (this.turnPhase === 'BANKRUPTCY_CLEARING') {
+      if (this.pendingDebt?.debtorId !== playerId) return { success: false, message: '当前不由该玩家操作' };
+      return this.clearBankruptcy(true);
+    }
+    if (this.getCurrentPlayer().id !== playerId || !['TURN_START', 'ACTIONS_ALLOWED', 'AWAITING_BUY_DECISION'].includes(this.turnPhase)) {
+      return { success: false, message: '请在本人回合投降' };
+    }
+    this.declareBankruptcy(player, 'BANK', undefined, undefined, true);
+    return { success: true, message: '已投降，全部地产归公' };
+  }
+
+  private clearBankruptcy(surrendered = false): ActionResult {
     if (this.turnPhase !== 'BANKRUPTCY_CLEARING' || !this.pendingDebt) {
       return { success: false, message: '只有在债务清算阶段方可宣告破产' };
     }
@@ -1856,7 +1852,7 @@ export class MonopolyEngine {
 
     const currentDebt = this.pendingDebt;
     this.pendingDebt = null;
-    this.declareBankruptcy(debtor, currentDebt.creditorId, currentDebt.amount, currentDebt.source);
+    this.declareBankruptcy(debtor, currentDebt.creditorId, currentDebt.amount, currentDebt.source, surrendered);
 
     // 推进债务队列
     if (this.debtQueue.length > 0 && !this.isGameOver()) {
@@ -1887,123 +1883,76 @@ export class MonopolyEngine {
     player: PlayerState,
     creditor: string,
     debtAmount?: number,
-    debtSource?: string
+    debtSource?: string,
+    surrendered = false
   ): void {
-    player.isBankrupt = true;
-    player.bankruptTo = creditor;
-
-    this.emit(
-      'BANKRUPT',
-      `💥 玩家【${player.name}】资不抵债，宣告破产淘汰！`,
-      {
-        playerId: player.id,
-        creditor,
-        releasedPropertiesCount: player.properties.length,
-      },
-      player.id
-    );
+    const releasedPropertiesCount = player.properties.length;
 
     // 清除该玩家的挂起移动（若有）
     if (this.pendingMoveAfterDebtClear?.playerId === player.id) {
       this.pendingMoveAfterDebtClear = null;
     }
 
-    // 从债务队列中移除该破产玩家作为债务人的其他未处理债务
+    // 当前债务优先，再按原队列顺序清偿该玩家的其他债务。
+    const debts: { creditorId: string; amount: number; source?: string }[] = [];
+    if (debtAmount !== undefined && debtAmount > 0) debts.push({ creditorId: creditor, amount: debtAmount, source: debtSource });
+    debts.push(...this.debtQueue.filter(d => d.debtorId === player.id));
     this.debtQueue = this.debtQueue.filter((d) => d.debtorId !== player.id);
 
-    // 资产移交或清算
-    if (creditor === 'PLAYERS') {
-      // 修复 BUG-01：破产给全体其他非破产玩家
-      const otherPlayers = this.players.filter((p) => p.id !== player.id && !p.isBankrupt);
-      let totalDistributedCash = player.cash;
-
-      for (const tileId of player.properties) {
-        const tileRuntime = this.tiles[tileId];
-        const tileDef = getTile(tileId);
-
-        // 房屋折现加入分红池
-        if (!tileRuntime.isMortgaged && tileRuntime.houses > 0 && tileDef.houseCost) {
-          totalDistributedCash += tileRuntime.houses * Math.floor(tileDef.houseCost / 2);
-          tileRuntime.houses = 0;
+    // 有实际债务时先整体抵押所有未抵押地产；建筑已经包含在抵押价中，不能另行拆卖计价。
+    let mortgageValue = 0;
+    if (debts.length) for (const tileId of player.properties) {
+      const tile = this.tiles[tileId];
+      if (tile.isMortgaged) continue;
+      const value = calculateMortgageValue(getTile(tileId), tile.houses);
+      tile.isMortgaged = true;
+      tile.mortgagePrincipal = value;
+      player.cash += value;
+      mortgageValue += value;
+      this.emit('PROPERTY_MORTGAGED', `🏦【${player.name}】清算抵押【${getTile(tileId).name}】，获得 ${value} 用于偿债。`, {
+        playerId: player.id, tileId, mortgageValue: value, currentCash: player.cash, bankruptcyLiquidation: true,
+      }, player.id);
+    }
+    const liquidationValue = player.cash;
+    const payments = debts.map(debt => {
+      const amount = Math.min(player.cash, debt.amount);
+      player.cash -= amount;
+      if (debt.creditorId === 'PLAYERS') {
+        const others = this.players.filter(p => p.id !== player.id && !p.isBankrupt);
+        if (others.length) {
+          const share = Math.floor(amount / others.length), remainder = amount % others.length;
+          others.forEach((other, index) => { other.cash += share + (index < remainder ? 1 : 0); });
         }
-
-        tileRuntime.ownerId = null;
-        tileRuntime.isMortgaged = false;
-        tileRuntime.houses = 0;
-        delete tileRuntime.mortgagePrincipal;
+      } else if (debt.creditorId !== 'BANK') {
+        const recipient = this.getPlayer(debt.creditorId);
+        if (recipient && !recipient.isBankrupt && recipient.id !== player.id) recipient.cash += amount;
+      } else if (this.config.freeParkingPool && (debt.source === 'TAX' || debt.source === 'CARD')) {
+        this.freeParkingPoolAmount += amount;
       }
+      return { creditorId: debt.creditorId, amount, unpaidAmount: debt.amount - amount };
+    });
+    const repaidAmount = payments.reduce((sum, payment) => sum + payment.amount, 0);
+    player.isBankrupt = true;
+    player.bankruptTo = creditor;
 
-      if (otherPlayers.length > 0 && totalDistributedCash > 0) {
-        const perPlayer = Math.floor(totalDistributedCash / otherPlayers.length);
-        for (const other of otherPlayers) {
-          other.cash += perPlayer;
-        }
-      }
-
-      // 出狱许可证归还各自牌堆（修复 BUG-04）
-      if (player.heldJailCards && player.heldJailCards.length > 0) {
-        for (const c of player.heldJailCards) {
-          this.cardDeck.returnCard(c);
-        }
-      }
-    } else if (creditor !== 'BANK') {
-      const creditorPlayer = this.getPlayer(creditor);
-      if (creditorPlayer && !creditorPlayer.isBankrupt) {
-        // 现金全部转交债权人
-        if (player.cash > 0) {
-          creditorPlayer.cash += player.cash;
-        }
-
-        // 所有地产转交债权人
-        for (const tileId of player.properties) {
-          const tileRuntime = this.tiles[tileId];
-          const tileDef = getTile(tileId);
-
-          // 房屋折现转给债权人并清空
-          if (!tileRuntime.isMortgaged && tileRuntime.houses > 0 && tileDef.houseCost) {
-            const refund = tileRuntime.houses * Math.floor(tileDef.houseCost / 2);
-            creditorPlayer.cash += refund;
-            tileRuntime.houses = 0;
-          }
-
-          tileRuntime.ownerId = creditorPlayer.id;
-          creditorPlayer.properties.push(tileId);
-        }
-
-        // 持有的出狱许可证转交债权人（修复 BUG-04）
-        if (player.heldJailCards && player.heldJailCards.length > 0) {
-          creditorPlayer.heldJailCards = (creditorPlayer.heldJailCards || []).concat(
-            player.heldJailCards
-          );
-          creditorPlayer.getOutOfJailCards = creditorPlayer.heldJailCards.length;
-        }
-      }
+    // 出狱卡沿用原债权规则；地产本身始终归公。
+    const creditorPlayer = creditor !== 'BANK' && creditor !== 'PLAYERS' ? this.getPlayer(creditor) : undefined;
+    const validCreditor = creditorPlayer && !creditorPlayer.isBankrupt ? creditorPlayer : undefined;
+    if (validCreditor) {
+      validCreditor.heldJailCards = (validCreditor.heldJailCards ?? []).concat(player.heldJailCards ?? []);
+      validCreditor.getOutOfJailCards = validCreditor.heldJailCards.length;
     } else {
-      // 归还银行
-      // 修复 BUG-05：若因税收/罚金向银行破产，将玩家现有全部现金注入免费停车奖池（不能虚增）
-      if (
-        this.config.freeParkingPool &&
-        (debtSource === 'TAX' || debtSource === 'CARD') &&
-        player.cash > 0
-      ) {
-        this.freeParkingPoolAmount += player.cash;
-      }
-
-      for (const tileId of player.properties) {
-        this.tiles[tileId].ownerId = null;
-        this.tiles[tileId].houses = 0;
-        this.tiles[tileId].isMortgaged = false;
-        delete this.tiles[tileId].mortgagePrincipal;
-      }
-
-      // 出狱许可证归还各自牌堆（修复 BUG-04）
-      if (player.heldJailCards && player.heldJailCards.length > 0) {
-        for (const c of player.heldJailCards) {
-          this.cardDeck.returnCard(c);
-        }
-      }
+      for (const card of player.heldJailCards ?? []) this.cardDeck.returnJailCard(card);
     }
 
+    // 不论债权人是谁，地产都恢复为无主空地，清除建筑与抵押。
+    for (const tileId of player.properties) {
+      const tile = this.tiles[tileId];
+      tile.ownerId = null;
+      tile.houses = 0;
+      tile.isMortgaged = false;
+      delete tile.mortgagePrincipal;
+    }
     player.cash = 0;
     player.properties = [];
     player.heldJailCards = [];
@@ -2013,6 +1962,14 @@ export class MonopolyEngine {
     if (this.activeTrade && (this.activeTrade.senderId === player.id || this.activeTrade.receiverId === player.id)) {
       this.activeTrade = null;
     }
+
+    const settlementMessage = debts.length ? `清算偿还 ${repaidAmount}，` : '';
+    this.emit('BANKRUPT', surrendered
+      ? `🏳️ 玩家【${player.name}】投降，${settlementMessage}全部地产归公！`
+      : `💥 玩家【${player.name}】宣告破产淘汰，${settlementMessage}全部地产归公！`, {
+      playerId: player.id, creditor, surrendered, releasedPropertiesCount,
+      mortgageValue, liquidationValue, amount: repaidAmount, payments,
+    }, player.id);
 
     // 检查游戏是否结束
     if (this.checkGameOverConditions()) {
@@ -2051,6 +2008,7 @@ export class MonopolyEngine {
 
     this.emit('TURN_END', `【${player.name}】结束了本次行动。`, {
       playerId: player.id,
+      isBonusRoll: this.mustRollAgain && !player.inJail && !player.isBankrupt,
       cash: player.cash,
       position: player.position,
     });
@@ -2821,6 +2779,8 @@ export class MonopolyEngine {
    */
   public getSnapshot(): GameStateSnapshot {
     return {
+      startedAt: this.startedAt,
+      endedAt: this.endedAt,
       round: this.currentRound,
       currentTurnIndex: this.currentPlayerIndex,
       currentPlayerId: this.getCurrentPlayer().id,
@@ -2861,9 +2821,8 @@ export class MonopolyEngine {
     engine.pendingDebt = s.pendingDebt; engine.debtQueue = s.debtQueue ?? []; engine.pendingMoveAfterDebtClear = data.pendingMove;
     engine.activeTrade = s.activeTrade; engine.assetHistory = s.assetHistory; engine.eventSeq = data.eventSeq;
     engine.eventHistory = data.events; engine.cardDeck.restoreState(data.cards);
-    const held = s.players.flatMap(p => (p.heldJailCards ?? []).map(c => c.id));
-    const ids = [...data.cards.chance, ...data.cards.chest, ...held];
-    if (new Set(ids).size !== 32 || ids.length !== 32) throw new Error('存档卡牌不守恒');
+    engine.startedAt = s.startedAt ?? data.events.find(e => e.type === 'GAME_START')?.timestamp;
+    engine.endedAt = s.endedAt ?? data.events.find(e => e.type === 'GAME_OVER')?.timestamp;
     return engine;
   }
 }

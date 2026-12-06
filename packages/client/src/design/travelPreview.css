@@ -39,12 +39,10 @@
 .travel-review .dice-panel { padding:10px; }
 .travel-review .dice-panel>div:first-child { border-color:var(--travel-line); }
 .travel-review .dice-panel>div:first-child>span:last-child { background:#ffffff09; color:var(--travel-muted); }
-.travel-review [data-testid=mortgage-actions] button { background:#273c43; color:var(--travel-text); border:1px solid #687478; box-shadow:inset 0 1px 0 #ffffff10,0 2px 0 #081b24; }
-.travel-review [data-testid=mortgage-actions] button:disabled { background:#20353d; color:#91a4a6; border-color:#40565e; }
-.travel-review .dice-controls>button { background:linear-gradient(var(--travel-goldLight),var(--travel-gold)); color:var(--travel-well); border:1px solid var(--travel-goldEdge); border-bottom:3px solid var(--travel-goldEdge); box-shadow:inset 0 1px 0 #fff5,0 2px 3px #0002; font-weight:650; }
-.travel-review .dice-controls>button:active { translate:0 2px; border-bottom-width:1px; }
-.travel-review .dice-controls>button>span:first-child { display:none; }
-.travel-review .dice-controls>button:disabled { opacity:.55; }
+.travel-review .turn-action-row>button { background:#273c43; color:var(--travel-text); border:1px solid #687478; box-shadow:inset 0 1px 0 #ffffff10,0 2px 0 #081b24; }
+.travel-review .turn-action-row>.end-turn-button { background:linear-gradient(var(--travel-goldLight),var(--travel-gold)); color:var(--travel-well); border-color:var(--travel-goldEdge); border-bottom:3px solid var(--travel-goldEdge); box-shadow:inset 0 1px 0 #fff5,0 2px 3px #0002; font-weight:650; }
+.travel-review .turn-action-row>button:active { translate:0 2px; border-bottom-width:1px; }
+.travel-review .turn-action-row>button:disabled { opacity:.55; }
 .review-notice-anchor { position:absolute; left:0; right:0; display:flex; justify-content:center; transform:translateY(-50%); }
 .review-notice { display:flex; align-items:center; gap:12px; padding:13px 24px; border:1px solid var(--travel-goldEdge); border-radius:14px; color:var(--travel-goldLight); background:var(--travel-panelBottom); box-shadow:var(--travel-panelShadow); font-size:17px; font-weight:600; }
 .review-notice-icon { font-size:19px; }

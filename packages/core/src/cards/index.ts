@@ -1,7 +1,9 @@
 import { CardDefinition, CardDeckType } from '../types/index.js';
+import { randomIndex } from '../random.js';
 import { CHANCE_CARDS, COMMUNITY_CHEST_CARDS } from './cardsData.js';
 export { CHANCE_CARDS, COMMUNITY_CHEST_CARDS };
-export interface CardDeckSave { chance: string[]; chest: string[]; remaining: { CHANCE: number; COMMUNITY_CHEST: number } }
+export interface CardDeckSave { version?: 2 | 3; chance: string[]; chest: string[]; remaining: { CHANCE: number; COMMUNITY_CHEST: number } }
+const NEW_CHANCE_IDS = new Set(['CHANCE_pay_players_4', 'CHANCE_collect_players_4']);
 
 /** Played cards return to the bottom. Only after a complete pass is the whole
  * available deck shuffled; held jail cards stay outside until actually returned. */
@@ -9,7 +11,7 @@ export class CardDeckManager {
   private chanceDrawPile: CardDefinition[] = [];
   private chestDrawPile: CardDefinition[] = [];
   private remaining = { CHANCE: 0, COMMUNITY_CHEST: 0 };
-  constructor(private readonly rng: () => number = Math.random) { this.reset(); }
+  constructor(private readonly rng?: () => number) { this.reset(); }
   public reset(): void {
     this.chanceDrawPile = this.shuffle([...CHANCE_CARDS]);
     this.chestDrawPile = this.shuffle([...COMMUNITY_CHEST_CARDS]);
@@ -19,7 +21,7 @@ export class CardDeckManager {
   private shuffle<T>(array: T[]): T[] {
     const list = [...array];
     for (let i = list.length - 1; i > 0; i--) {
-      const j = Math.floor(this.rng() * (i + 1));
+      const j = randomIndex(i + 1, this.rng);
       [list[i], list[j]] = [list[j], list[i]];
     }
     return list;
@@ -38,7 +40,13 @@ export class CardDeckManager {
   }
   public returnCard(card: CardDefinition): void {
     const pile = card.deck === 'CHANCE' ? this.chanceDrawPile : this.chestDrawPile;
-    pile.push(card);
+    if (!pile.some(existing => existing.id === card.id)) pile.push(card);
+  }
+  public returnJailCard(card: CardDefinition): void {
+    // Existing games can still spend saved jail cards. The new decks contain none.
+    if ((card.deck === 'CHANCE' ? CHANCE_CARDS : COMMUNITY_CHEST_CARDS).some(c => c.id === card.id)) {
+      this.returnCard(card);
+    }
   }
   public getDeckStatus() {
     return {
@@ -49,15 +57,19 @@ export class CardDeckManager {
     };
   }
   public exportState(): CardDeckSave {
-    return { chance: this.chanceDrawPile.map(c => c.id), chest: this.chestDrawPile.map(c => c.id), remaining: { ...this.remaining } };
+    return { version: 3, chance: this.chanceDrawPile.map(c => c.id), chest: this.chestDrawPile.map(c => c.id), remaining: { ...this.remaining } };
   }
   public restoreState(state: CardDeckSave): void {
+    if (state.version === undefined) return; // The constructor already shuffled the replacement decks.
     const restore = (ids: string[], cards: readonly CardDefinition[], count: number) => {
-      if (!Array.isArray(ids) || new Set(ids).size !== ids.length || !Number.isInteger(count) || count < 0 || count > ids.length) throw new Error('无效的牌堆存档');
+      if (!Array.isArray(ids) || ids.length !== cards.length || new Set(ids).size !== ids.length || !Number.isInteger(count) || count < 0 || count > ids.length) throw new Error('无效的牌堆存档');
       return ids.map(id => { const card = cards.find(c => c.id === id); if (!card) throw new Error('存档包含未知卡牌'); return card; });
     };
-    const chance = restore(state.chance, CHANCE_CARDS, state.remaining.CHANCE);
+    const addedCards = state.version === 2 ? CHANCE_CARDS.filter(card => NEW_CHANCE_IDS.has(card.id)) : [];
+    const savedChanceCards = state.version === 2 ? CHANCE_CARDS.filter(card => !NEW_CHANCE_IDS.has(card.id)) : CHANCE_CARDS;
+    const chance = restore(state.chance, savedChanceCards, state.remaining.CHANCE);
     const chest = restore(state.chest, COMMUNITY_CHEST_CARDS, state.remaining.COMMUNITY_CHEST);
-    this.chanceDrawPile = chance; this.chestDrawPile = chest; this.remaining = { ...state.remaining };
+    // Keep the current pass intact. The new cards enter play on the next shuffle.
+    this.chanceDrawPile = [...chance, ...addedCards]; this.chestDrawPile = chest; this.remaining = { ...state.remaining };
   }
 }

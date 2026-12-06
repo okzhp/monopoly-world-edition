@@ -1,2 +1,2 @@
-/** Mobile work is staged until desktop interaction acceptance is complete. */
-export const MOBILE_ADAPTATION_ENABLED = false;
+/** Mobile presentation is selected by viewport; desktop geometry stays unchanged. */
+export const MOBILE_ADAPTATION_ENABLED = true;

@@ -87,7 +87,7 @@ runTest('引擎初始化玩家状态与开局流程', () => {
 
   const p1 = engine.getPlayer('p1')!;
   assert.strictEqual(p1.cash, 8_000_000);
-  assert.strictEqual(engine.config.turnTimeoutSeconds, 15);
+  assert.strictEqual(engine.config.turnTimeoutSeconds, 18);
   assert.strictEqual(p1.position, 0);
   assert.strictEqual(p1.inJail, false);
 
@@ -141,7 +141,7 @@ runTest('跨过起点正常获得单倍薪水', () => {
 });
 
 // ========================================================
-// 3. 骰子系统、双数奖励与连续 3 次双数逮捕入狱
+// 3. 骰子系统和双数奖励
 // ========================================================
 runTest('掷出双数获得再次行动资格', () => {
   const engine = new MonopolyEngine(
@@ -169,7 +169,7 @@ runTest('掷出双数获得再次行动资格', () => {
   assert.strictEqual(engine.getTurnPhase(), 'TURN_START');
 });
 
-runTest('连续 3 次掷出双数被直接送入监狱服刑', () => {
+runTest('连续 3 次掷出双数仍正常移动和续掷', () => {
   const engine = new MonopolyEngine([
     { id: 'p1', name: '阿尔法' },
     { id: 'p2', name: '贝塔' },
@@ -190,13 +190,13 @@ runTest('连续 3 次掷出双数被直接送入监狱服刑', () => {
   if (engine.getTurnPhase() === 'AWAITING_BUY_DECISION') engine.passProperty();
   engine.endTurn();
 
-  // 第三次双数 [4, 4] -> 超速被捕入狱！
+  // 第三次双数 [4, 4] -> 继续移动到 18
   engine.diceRoller.enqueueRoll(4, 4);
   engine.rollDice();
 
-  assert.strictEqual(p1.inJail, true, '连续3次双数必须入狱');
-  assert.strictEqual(p1.position, 10, '入狱位置必须为 10');
-  assert.strictEqual(engine.getSnapshot().mustRollAgain, false, '入狱后取消再次掷骰');
+  assert.strictEqual(p1.inJail, false);
+  assert.strictEqual(p1.position, 18);
+  assert.strictEqual(engine.getSnapshot().mustRollAgain, true);
 });
 
 // ========================================================
@@ -345,12 +345,12 @@ runTest('进入监狱、支付保释金与使用出狱许可证', () => {
   assert.strictEqual(p1.inJail, true);
   assert.strictEqual(p1.position, 10);
 
-  // 支付保释金 500,000 出狱
+  // 支付保释金 1,000,000（$100）出狱
   const initialCash = p1.cash;
   const paid = engine.payBail();
   assert.strictEqual(paid, true);
   assert.strictEqual(p1.inJail, false);
-  assert.strictEqual(p1.cash, initialCash - 500_000);
+  assert.strictEqual(p1.cash, initialCash - 1_000_000);
 
   // 再次关押并使用出狱许可证
   engine.sendPlayerToJail(p1);
@@ -423,3 +423,25 @@ runTest('税收汇入免费停车场奖池并由停泊者独享', () => {
 });
 
 console.log('\n🎉 ALL Monopoly Core Rule Engine Unit Tests PASSED Successfully!\n');
+
+runTest('地主停在停车场时，地产、车站和公共设施都不收租', () => {
+  const engine = new MonopolyEngine([{ id: 'p1', name: '甲' }, { id: 'p2', name: '乙' }]);
+  engine.start();
+  const payer = engine.getPlayer('p1')!;
+  const owner = engine.getPlayer('p2')!;
+  for (const tile of [1, 5, 12]) {
+    owner.properties.push(tile);
+    engine.getTileRuntime(tile).ownerId = owner.id;
+    payer.position = (tile + 37) % 40;
+    owner.position = 20;
+    const openingCash = owner.cash;
+    (engine as any).turnPhase = 'TURN_START';
+    engine.diceRoller.enqueueRoll(1, 2);
+    engine.rollDice();
+    assert.equal(engine.calculateRent(tile, 3).finalRent, 0);
+    assert.equal(owner.cash, openingCash);
+    assert.equal(engine.getEventHistory().findLast(e => e.type === 'RENT_PAID')?.data?.rent, 0);
+    owner.position = 21;
+    assert.ok(engine.calculateRent(tile, 3).finalRent > 0);
+  }
+});

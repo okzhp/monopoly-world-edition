@@ -5,6 +5,46 @@ const make=(team=false)=>{const e=new MonopolyEngine(Array.from({length:4},(_,i)
 const own=(e:MonopolyEngine,p:string,id:number,houses=0,mortgaged=false)=>{e.getPlayer(p)!.properties.push(id);Object.assign(e.getTileRuntime(id),{ownerId:p,houses,isMortgaged:mortgaged});};
 const view=(e:MonopolyEngine):AIView=>({players:e.getAllPlayers(),tiles:e.getAllTileRuntimes(),config:e.config});
 
+// AI and human takeover pay immediately above $100, including on the first jailed turn.
+// At exactly $100 they still try doubles/use a card; third-turn forced bail remains an engine rule.
+for (const takeover of [false, true]) for (const cash of [999_999, 1_000_000, 1_000_001, 8_000_000]) {
+  for (const turns of [0, 1, 2]) for (const cards of [0, 1]) {
+    const e=make(),p=e.getCurrentPlayer();
+    assert.equal(e.config.bailCost,1_000_000);
+    Object.assign(p,{isAI:!takeover,inJail:true,position:10,jailTurns:turns,cash,getOutOfJailCards:cards});
+    e.diceRoller.enqueueRoll(1,2);
+    const before=e.getEventHistory().length;
+    assert.equal(MonopolyAI.executeStep(e,takeover?new Set([p.id]):undefined),true);
+    const events=e.getEventHistory().slice(before),paid=cash>1_000_000;
+    assert.equal(events.some(ev=>ev.type==='OUT_OF_JAIL'&&ev.data?.reason==='PAID_BAIL'),paid);
+    if(paid){
+      assert.equal(p.cash,cash-1_000_000);assert.equal(p.inJail,false);
+      assert.equal(p.getOutOfJailCards,cards,'Pay first even when holding a jail card');
+      assert.equal(events.some(ev=>ev.type==='DICE_ROLLED'),false,'Release and roll are separate steps');
+    }else if(cards){assert.equal(p.inJail,false);assert.equal(p.cash,cash);assert.equal(p.getOutOfJailCards,0);}
+    else assert.equal(events.some(ev=>ev.type==='DICE_ROLLED'),true);
+  }
+}
+// A manual player may spend their final $100; the strict > rule only governs automatic decisions.
+{
+  const e=make(),p=e.getCurrentPlayer();Object.assign(p,{inJail:true,position:10,cash:1_000_000});
+  assert.equal(e.payBail(),true);assert.equal(p.cash,0);assert.equal(p.inJail,false);
+}
+
+// Direct purchases ignore auction valuations/rent risk and require strictly more than $100 left.
+for (const takeover of [false, true]) for (const tileId of [1, 5, 12]) {
+  for (const remainder of [-1, 0, 999_999, 1_000_000, 1_000_001, 2_000_000]) {
+    const e=make(),p=e.getCurrentPlayer(),price=getTile(tileId).price!;
+    own(e,'p2',39,5); // A high hostile rent must not override the requested direct-buy rule.
+    p.isAI=!takeover; p.position=tileId; p.cash=price+remainder;
+    (e as any).turnPhase='AWAITING_BUY_DECISION';
+    assert.equal(MonopolyAI.executeStep(e,takeover?new Set([p.id]):undefined),true);
+    const buy=remainder>1_000_000;
+    assert.equal(e.getTileRuntime(tileId).ownerId,buy?p.id:null, `${takeover?'Takeover':'AI'} tile ${tileId}, remainder ${remainder}`);
+    assert.equal(p.cash,buy?remainder:price+remainder);
+  }
+}
+
 // Dynamic reserves reflect enemy rents; completing and denying sets carry different premiums.
 {
   const e=make(),p=e.getPlayer('p1')!;
@@ -104,25 +144,42 @@ for(let repeat=0;repeat<2;repeat++){
   const e=make();own(e,'p1',1);own(e,'p2',3);(e as any).turnPhase='ACTIONS_ALLOWED';
   MonopolyAI.executeStep(e);assert.equal(e.getActiveTrade()?.receiverId,'p2');
 }
-// Description, amount and execution stay aligned; a hotel costs four houses to maintain.
-for(const cards of [CHANCE_CARDS,COMMUNITY_CHEST_CARDS]){
-  assert.equal(cards.length,16);assert.equal(new Set(cards.map(c=>c.id)).size,16);
-  for(const card of cards){
-    for(const value of [card.amount,card.houseAmount,card.hotelAmount])if(value!==undefined)assert.ok(card.description.replaceAll(',','').includes(String(value)),card.id);
-    if(card.action==='PROPERTY_REPAIRS')assert.equal(card.hotelAmount,4*card.houseAmount!);
+// Repeated amounts are separate cards and transfers conserve player cash.
+for (const [cards, expected] of [[CHANCE_CARDS, 23], [COMMUNITY_CHEST_CARDS, 27]] as const) {
+  assert.equal(cards.length, expected);
+  assert.equal(new Set(cards.map(card => card.id)).size, expected);
+  for (const card of cards) {
+    if (card.amount !== undefined) assert.ok(card.description.endsWith(String(card.amount / 10_000)), card.id);
   }
 }
-for(const id of ['chance_pay_players','chest_opera_night','chest_birthday']){
-  const e=make(),card=[...CHANCE_CARDS,...COMMUNITY_CHEST_CARDS].find(c=>c.id===id)!;
-  const before=e.getAllPlayers().reduce((sum,p)=>sum+p.cash,0);
-  (e as any).executeCardAction(e.getCurrentPlayer(),card,7);
-  assert.equal(e.getAllPlayers().reduce((sum,p)=>sum+p.cash,0),before,'Player transfers conserve cash');
+assert.deepEqual(CHANCE_CARDS.filter(card => card.action === 'COLLECT_MONEY').map(card => card.amount), [100, 100, 100, 80, 50, 20].map(value => value * 10_000));
+for (const action of ['PAY_TO_PLAYERS', 'COLLECT_FROM_PLAYERS']) {
+  assert.deepEqual(CHANCE_CARDS.filter(card => card.action === action).map(card => card.amount), [20, 30, 50, 100].map(value => value * 10_000));
 }
-{
-  const e=make();own(e,'p1',1,4);own(e,'p1',3,5);
-  const card=CHANCE_CARDS.find(c=>c.action==='PROPERTY_REPAIRS')!;
-  const cash=e.getCurrentPlayer().cash;(e as any).executeCardAction(e.getCurrentPlayer(),card,7);
-  assert.equal(e.getCurrentPlayer().cash,cash-4*card.houseAmount!-card.hotelAmount!);
-  assert.equal(getTile(1).price,600_000,'Base property economy is unchanged');
+for (const card of CHANCE_CARDS.filter(card => card.action === 'PAY_TO_PLAYERS' || card.action === 'COLLECT_FROM_PLAYERS')) {
+  const e = make();
+  const players = e.getAllPlayers();
+  const before = players.map(p => p.cash);
+  (e as any).executeCardAction(e.getCurrentPlayer(), card, 7);
+  const amount = card.action === 'PAY_TO_PLAYERS' ? card.amount! : -card.amount!;
+  assert.deepEqual(players.map((p, i) => p.cash - before[i]), players.map((_, i) => i === 0 ? -amount * (players.length - 1) : amount));
 }
+
+for (const [action, target, origin, steps, salary] of [
+  ['ADVANCE_TO', 0, 36, 4, 2_000_000],
+  ['GO_BACK_TO', 0, 36, -36, 0],
+  ['ADVANCE_TO', 20, 33, 27, 2_000_000],
+  ['GO_BACK_TO', 20, 33, -13, 0],
+] as const) {
+  const e = make();
+  const player = e.getCurrentPlayer();
+  const card = COMMUNITY_CHEST_CARDS.find(c => c.action === action && c.targetTileId === target)!;
+  player.position = origin;
+  const cash = player.cash;
+  (e as any).executeCardAction(player, card, 7);
+  assert.equal(player.position, target);
+  assert.equal(player.cash - cash, salary);
+  assert.equal(e.getEventHistory().findLast(event => event.type === 'PLAYER_MOVE')?.data?.steps, steps);
+}
+assert.equal(getTile(1).price, 600_000);
 console.log('✅ Shared AI: reserve/set/block/team auction/liquidation/redemption/landing-only build parity/takeover; balanced cards and transfer conservation');

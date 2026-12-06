@@ -82,7 +82,7 @@ export interface PlayerState {
 export interface GameConfig {
   playerCount: number;              // 2 ~ 4 人
   gameMode: GameMode;               // 个人对战或四人 2v2
-  turnTimeoutSeconds: number;       // 回合思考限时：15s / 30s / 60s / 0(无限)
+  turnTimeoutSeconds: number;       // 回合思考限时，默认 18 秒，0 表示不限时
   startingCash: number;             // 初始资金：默认 8,000,000（显示 $800）
   salaryAmount: number;             // 经过起点薪资（默认 2,000,000 或 200）
   doubleSalaryOnGo: boolean;        // 房规：精准落入起点薪资翻倍
@@ -96,7 +96,7 @@ export interface GameConfig {
   freeParkingPool: boolean;         // 是否开启免费停车场累计奖金池
   jailRentCollection: boolean;      // 在狱中时是否允许收取地产租金
   allowTrading: boolean;            // 是否允许玩家间自由交易
-  bailCost: number;                 // 保释金金额（默认 500,000）
+  bailCost: number;                 // 保释金金额（默认 1,000,000，显示 $100）
 }
 
 /**
@@ -124,7 +124,7 @@ export interface DiceRollResult {
   die2: number;                     // 1 ~ 6
   total: number;                    // die1 + die2
   isDoubles: boolean;               // 是否双数（相同点数）
-  consecutiveDoubles: number;       // 当前玩家本轮连续掷出双数次数 (0 ~ 3)
+  consecutiveDoubles: number;       // 当前玩家本轮连续掷出双数次数
 }
 
 /**
@@ -134,6 +134,8 @@ export type CardDeckType = 'CHANCE' | 'COMMUNITY_CHEST';
 
 export type CardActionType =
   | 'ADVANCE_TO'                    // 移动到指定格子（顺时针，经过起点领薪）
+  | 'ADVANCE_SPACES'                // 前进指定格数
+  | 'GO_BACK_TO'                   // 后退到指定地块
   | 'ADVANCE_NEAREST_AIRPORT'       // 前往最近的火车站交通枢纽
   | 'ADVANCE_NEAREST_UTILITY'       // 前往最近的公共设施
   | 'COLLECT_MONEY'                 // 从银行领取资金
